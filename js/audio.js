@@ -212,6 +212,21 @@
       this._tone("triangle", 145, 42, 0.6, 0.3);
       this._noiseBurst(0.45, 650, 90, 0.32, "lowpass", 0.8);
     }
+
+    playTimerTick(isCritical) {
+      this._tone("sine", isCritical ? 980 : 720, isCritical ? 860 : 660, 0.045, isCritical ? 0.16 : 0.09);
+    }
+
+    playTimeUp() {
+      this._tone("sawtooth", 240, 120, 0.25, 0.28);
+      this._tone("triangle", 180, 68, 0.42, 0.3);
+    }
+
+    playLevelClear() {
+      this._tone("triangle", 440, 554, 0.12, 0.24);
+      this._tone("triangle", 554, 659, 0.16, 0.24);
+      this._tone("sine", 659, 880, 0.28, 0.26);
+    }
   }
 
   KK.audio = new SoundEngine();

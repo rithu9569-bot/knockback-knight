@@ -156,6 +156,19 @@
       maxComboMultiplier: 3.0,
       rallyHealEveryHazardKills: 5,
       rallyHealAmount: 10,
+      timeBonusPerSecond: 15,
+    }),
+
+    // Level & countdown timer settings (Phase 14).
+    level: Object.freeze({
+      baseDuration: 60,
+      durationIncrement: 5,
+      maxDuration: 90,
+      baseTargetKills: 6,
+      targetIncrement: 2,
+      warningSeconds: 15,
+      criticalSeconds: 10,
+      interLevelHeal: 20,
     }),
 
     // Fixed simulation step for deterministic physics (60 Hz).

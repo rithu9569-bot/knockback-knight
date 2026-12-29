@@ -16,6 +16,10 @@
     const scorePlaqueEl = document.getElementById("hud-score-plaque");
     const scoreEl = document.getElementById("hud-score");
     const bestEl = document.getElementById("hud-best");
+    const timerPlaqueEl = document.getElementById("hud-timer-plaque");
+    const levelEl = document.getElementById("hud-level");
+    const timerEl = document.getElementById("hud-timer");
+    const goalEl = document.getElementById("hud-goal");
 
     const keyEls = {
       left: document.getElementById("key-left"),
@@ -36,6 +40,7 @@
     const scene = new KK.ArenaScene(CONFIG);
     const hazards = new KK.HazardSystem(CONFIG);
     const score = new KK.ScoreManager(CONFIG);
+    const timer = new KK.LevelTimer(CONFIG);
 
     // Spawn the Knight safely on the wide central moonlit deck.
     const spawnX = 450;
@@ -44,9 +49,11 @@
     let enemies = [];
     let respawnTimer = 0;
     let defeatHandled = false;
+    let levelKills = 0;
+    let levelTarget = timer.getTargetKillsForLevel(1);
+    let lastTimeBonus = 0;
 
     function spawnInitialEnemies() {
-      // Positioned cleanly on solid stone deck, right beside spike beds & pits
       enemies = [
         new KK.Enemy("brute", CONFIG, 365, CONFIG.arena.groundY),
         new KK.Enemy("goblin", CONFIG, 535, CONFIG.arena.groundY),
@@ -73,15 +80,34 @@
       enemies.push(enemy);
     }
 
+    function startLevel(levelNum) {
+      timer.startLevel(levelNum);
+      levelKills = 0;
+      levelTarget = timer.getTargetKillsForLevel(levelNum);
+      lastTimeBonus = 0;
+      defeatHandled = false;
+      knight.x = spawnX;
+      knight.y = CONFIG.arena.groundY;
+      knight.vx = 0;
+      knight.vy = 0;
+      knight.currentPlatform = null;
+      knight.grounded = true;
+      knight.invulnTimer = 0.6;
+      if (levelNum > 1) {
+        knight.heal(CONFIG.level.interLevelHeal || 20);
+        timer.resume();
+      }
+      spawnInitialEnemies();
+      game.state.phase = levelNum === 1 ? "title" : "playing";
+    }
+
     function resetArena() {
       knight.reset(spawnX, CONFIG.arena.groundY);
       effects.reset();
       score.reset();
-      defeatHandled = false;
-      spawnInitialEnemies();
+      game.state.titleAlpha = 1;
+      startLevel(1);
     }
-
-    spawnInitialEnemies();
 
     // Unlock Web Audio cleanly on the first keyboard or pointer gesture
     const unlockAudio = () => {
@@ -90,10 +116,14 @@
     window.addEventListener("keydown", unlockAudio, { once: true });
     canvasEl.addEventListener("pointerdown", unlockAudio, { once: true });
 
-    // Pointer support: click to restart when fallen, or hold-to-charge knockback
+    // Pointer support: advance on level clear, restart on game over, or charge slash
     canvasEl.addEventListener("pointerdown", (event) => {
       if (event.button === 0) {
-        if (knight.dead && knight.deathTimer > 0.45) {
+        if (game.state.phase === "level_clear") {
+          startLevel(timer.level + 1);
+          return;
+        }
+        if (game.state.phase === "time_up" || (knight.dead && knight.deathTimer > 0.45)) {
           resetArena();
           return;
         }
@@ -137,6 +167,7 @@
       knight,
       effects,
       score,
+      timer,
       get stats() {
         return score.stats;
       },
@@ -145,7 +176,7 @@
         return enemies;
       },
       state: {
-        phase: "title",
+        phase: "title", // "title" | "playing" | "level_clear" | "time_up" | "defeat"
         time: 0,
         titleAlpha: 1,
       },
@@ -159,9 +190,6 @@
         if (this.input.wasPressed("KeyR")) {
           resetArena();
         }
-        if (this.input.wasPressed("KeyE") && !this.knight.dead) {
-          spawnRandomEnemy();
-        }
         if (this.input.wasPressed("KeyH")) {
           this.debugColliders = !this.debugColliders;
         }
@@ -170,8 +198,61 @@
           KK.audio.toggleMute();
         }
 
+        // Handle Level Clear / Time's Up keyboard progression
+        if (this.state.phase === "level_clear") {
+          if (
+            this.input.wasPressed("Space") ||
+            this.input.wasPressed("Enter")
+          ) {
+            startLevel(timer.level + 1);
+          }
+          this._syncHud();
+          syncKeyIndicators(this.input, this.knight);
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.state.phase === "time_up") {
+          if (
+            this.input.wasPressed("Space") ||
+            this.input.wasPressed("Enter")
+          ) {
+            resetArena();
+          }
+          this._syncHud();
+          syncKeyIndicators(this.input, this.knight);
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.input.wasPressed("KeyE") && !this.knight.dead) {
+          spawnRandomEnemy();
+        }
+
+        // Start level countdown timer once player acts on title screen
+        if (this.knight.hasInteracted && this.state.phase === "title") {
+          this.state.phase = "playing";
+          timer.resume();
+        }
+
+        // Advance level countdown timer during active play
+        if (this.state.phase === "playing" && !this.knight.dead) {
+          timer.update(dt, {
+            onSecondTick: (wholeSecs, urgency) => {
+              if (urgency === "critical" && KK.audio) {
+                KK.audio.playTimerTick(wholeSecs <= 5);
+              }
+            },
+            onExpire: () => {
+              this.state.phase = "time_up";
+              this.effects.addScreenFlash("#ff6b4a", 0.3);
+              if (KK.audio) KK.audio.playTimeUp();
+            },
+          });
+        }
+
         // Freeze entity simulation briefly during hitstop for punchy impact feel
-        if (!this.effects.isFrozen()) {
+        if (!this.effects.isFrozen() && this.state.phase !== "time_up") {
           if (!this.knight.dead) {
             this.knight.update(dt, this.input, this.hazards);
 
@@ -188,6 +269,8 @@
               }
             );
           } else {
+            this.state.phase = "defeat";
+            timer.pause();
             this.knight.deathTimer += dt;
             this.knight.displayHp += (0 - this.knight.displayHp) * Math.min(1, dt * 8);
             if (!defeatHandled) {
@@ -257,10 +340,11 @@
             }
           );
 
-          // Clean up defeated enemies with shatter debris & score non-hazard KOs
+          // Clean up defeated enemies & check level KO target completion
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
             if (e.dead) {
+              levelKills += 1;
               if (!e.scored) {
                 e.scored = true;
                 this.score.recordEnemyDefeat(
@@ -286,10 +370,26 @@
             }
           }
 
-          // Keep the arena lively by replenishing enemies on safe stone deck
-          if (!this.knight.dead && enemies.length < 3) {
+          // Check Level Clear!
+          if (!this.knight.dead && levelKills >= levelTarget && this.state.phase === "playing") {
+            timer.pause();
+            this.state.phase = "level_clear";
+            const secsLeft = Math.ceil(timer.remaining);
+            lastTimeBonus = this.score.addPoints(
+              secsLeft * (CONFIG.scoring.timeBonusPerSecond || 15),
+              this.effects,
+              CONFIG.arena.left + CONFIG.arena.width * 0.5,
+              CONFIG.arena.top + 90,
+              "#80f59b"
+            );
+            this.effects.addScreenFlash("#f7d58b", 0.25);
+            if (KK.audio) KK.audio.playLevelClear();
+          }
+
+          // Keep the arena lively while playing
+          if (!this.knight.dead && this.state.phase === "playing" && enemies.length < 3) {
             respawnTimer += dt;
-            if (respawnTimer >= 1.45) {
+            if (respawnTimer >= 1.35) {
               respawnTimer = 0;
               spawnRandomEnemy();
             }
@@ -298,14 +398,15 @@
           }
         }
 
-        // Smoothly fade the sky title crest once the player starts moving/fighting.
-        if (this.knight.hasInteracted && this.state.phase === "title") {
-          this.state.phase = "playing";
-        }
         const targetAlpha = this.state.phase === "title" ? 1 : 0;
         this.state.titleAlpha += (targetAlpha - this.state.titleAlpha) * Math.min(1, dt * 4.5);
 
-        // Sync Knight HP bar (with trailing damage drain & low-HP alert)
+        this._syncHud();
+        syncKeyIndicators(this.input, this.knight);
+
+        this.input.endFrame();
+      },
+      _syncHud() {
         const hpPct = Math.max(0, Math.min(100, (this.knight.hp / this.knight.maxHp) * 100));
         const drainPct = Math.max(
           hpPct,
@@ -318,32 +419,38 @@
           hpPlaqueEl.classList.toggle("is-low-hp", !this.knight.dead && this.knight.hp <= 30);
         }
 
-        // Sync Score & Best plaque
         if (scoreEl) scoreEl.textContent = `${this.score.score}`;
         if (bestEl) bestEl.textContent = `${this.score.bestScore}`;
         if (scorePlaqueEl) {
           scorePlaqueEl.classList.toggle("is-pop", this.score.popPulse > 0.25);
         }
 
-        // Sync center/right status plaques
+        if (levelEl) levelEl.textContent = `LVL ${timer.level}`;
+        if (timerEl) timerEl.textContent = timer.formatTime();
+        if (goalEl) goalEl.textContent = `${Math.min(levelKills, levelTarget)}/${levelTarget}`;
+        if (timerPlaqueEl) {
+          const urgency = timer.getUrgency();
+          timerPlaqueEl.classList.toggle("is-warning", urgency === "warning");
+          timerPlaqueEl.classList.toggle("is-critical", urgency === "critical");
+        }
+
         if (phaseEl) {
-          if (this.knight.dead) {
+          if (this.state.phase === "level_clear") {
+            phaseEl.textContent = `Level ${timer.level} Clear!`;
+          } else if (this.state.phase === "time_up") {
+            phaseEl.textContent = "Time's Up! Press R";
+          } else if (this.knight.dead) {
             phaseEl.textContent = "Fallen! Press R";
           } else if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
             const prof = this.knight.getKnockbackProfile();
             phaseEl.textContent = `Aim: ${prof.label} · ${Math.round(this.knight.chargeRatio * 100)}%`;
-          } else if (this.score.stats.hazardKills > 0) {
-            phaseEl.textContent = `Hazard KOs: ${this.score.stats.hazardKills} · Total KO: ${this.score.stats.defeated}`;
           } else {
-            phaseEl.textContent = "Push Enemies into Hazards!";
+            phaseEl.textContent = `Goal: ${Math.min(levelKills, levelTarget)}/${levelTarget} KOs`;
           }
         }
         if (stateEl) {
           stateEl.textContent = this.knight.dead ? "Fallen" : this.knight.getStateLabel();
         }
-        syncKeyIndicators(this.input, this.knight);
-
-        this.input.endFrame();
       },
       render(_alpha, elapsed, fps) {
         const ctx = this.canvas.ctx;
@@ -360,7 +467,6 @@
           fps,
         });
 
-        // Draw recessed ember pits & forged-iron spike beds over the cut deck
         this.hazards.render(ctx, elapsed);
 
         for (let i = 0; i < enemies.length; i++) {
@@ -381,44 +487,79 @@
           this.effects.renderScreenFeedback(ctx, CONFIG);
         }
 
-        if (this.knight.dead) {
-          this._renderDefeatOverlay(ctx);
+        if (this.state.phase === "level_clear") {
+          this._renderLevelClearOverlay(ctx);
+        } else if (this.state.phase === "time_up" || this.knight.dead) {
+          this._renderEndOverlay(ctx, this.state.phase === "time_up");
         }
       },
-      _renderDefeatOverlay(ctx) {
+      _renderLevelClearOverlay(ctx) {
+        const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
+        const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
+
+        ctx.save();
+        ctx.fillStyle = "rgba(10, 12, 20, 0.86)";
+        ctx.fillRect(cx - 210, cy - 82, 420, 164);
+        ctx.strokeStyle = "rgba(245, 209, 140, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - 210, cy - 82, 420, 164);
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = '700 28px "Palatino Linotype", Georgia, serif';
+        ctx.fillStyle = "#f7d58b";
+        ctx.fillText(`LEVEL ${timer.level} COMPLETE!`, cx, cy - 48);
+
+        ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#80f59b";
+        ctx.fillText(`TIME BONUS: +${lastTimeBonus} PTS (${timer.formatTime()} LEFT)`, cx, cy - 12);
+
+        ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#efe5ce";
+        ctx.fillText(
+          `SCORE: ${this.score.score}  ·  HAZARD KOs: ${this.score.stats.hazardKills}`,
+          cx,
+          cy + 18
+        );
+
+        ctx.fillStyle = "#e0a344";
+        ctx.fillText(`PRESS SPACE OR CLICK FOR LEVEL ${timer.level + 1}`, cx, cy + 52);
+        ctx.restore();
+      },
+      _renderEndOverlay(ctx, isTimeUp) {
         const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
         const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
         const s = this.score.stats;
 
         ctx.save();
-        ctx.fillStyle = "rgba(10, 9, 16, 0.84)";
-        ctx.fillRect(cx - 200, cy - 82, 400, 166);
-        ctx.strokeStyle = "rgba(224, 163, 68, 0.78)";
+        ctx.fillStyle = "rgba(10, 9, 16, 0.86)";
+        ctx.fillRect(cx - 205, cy - 84, 410, 170);
+        ctx.strokeStyle = "rgba(224, 163, 68, 0.8)";
         ctx.lineWidth = 2;
-        ctx.strokeRect(cx - 200, cy - 82, 400, 166);
+        ctx.strokeRect(cx - 205, cy - 84, 410, 170);
 
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = '700 30px "Palatino Linotype", Georgia, serif';
-        ctx.fillStyle = "#ff9a85";
-        ctx.fillText("KNIGHT FALLEN", cx, cy - 52);
+        ctx.fillStyle = isTimeUp ? "#ffb366" : "#ff9a85";
+        ctx.fillText(isTimeUp ? "TIME'S UP!" : "KNIGHT FALLEN", cx, cy - 54);
 
         ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = "#ffe38f";
-        ctx.fillText(`SCORE: ${this.score.score}`, cx, cy - 18);
+        ctx.fillText(`FINAL SCORE: ${this.score.score}`, cx, cy - 20);
 
         ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = this.score.newBest ? "#80f59b" : "#b8bfd4";
         const bestLabel = this.score.newBest
           ? `NEW BEST! (${this.score.bestScore})`
           : `BEST: ${this.score.bestScore}`;
-        ctx.fillText(bestLabel, cx, cy + 4);
+        ctx.fillText(bestLabel, cx, cy + 2);
 
         ctx.fillStyle = "#efe5ce";
         ctx.fillText(
-          `KOs: ${s.defeated}  ·  HAZARD KOs: ${s.hazardKills}  ·  SLAMS: ${s.wallSlams}`,
+          `LVL ${timer.level}  ·  KOs: ${s.defeated}  ·  HAZARD KOs: ${s.hazardKills}`,
           cx,
-          cy + 30
+          cy + 28
         );
 
         ctx.fillStyle = "#e0a344";
@@ -426,6 +567,9 @@
         ctx.restore();
       },
     };
+
+    // Initialize Level 1 cleanly
+    startLevel(1);
 
     const loop = new KK.GameLoop({
       fixedStep: CONFIG.fixedStep,
@@ -438,7 +582,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 13 · Health & Score";
+      statusEl.textContent = "Phase 14 · Timer System";
     }
 
     loop.start();

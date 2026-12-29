@@ -325,6 +325,44 @@ body {
   opacity: 0.45;
 }
 
+.hud-timer-plaque {
+  gap: 7px;
+}
+
+.hud-timer-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  letter-spacing: 0.06em;
+}
+
+.hud-timer-plaque.is-warning {
+  border-color: rgba(245, 166, 59, 0.72);
+}
+
+.hud-timer-plaque.is-warning .hud-timer-value {
+  color: #ffb85c;
+}
+
+.hud-timer-plaque.is-critical {
+  border-color: rgba(255, 84, 72, 0.88);
+  box-shadow: 0 0 14px rgba(232, 62, 56, 0.48);
+  animation: timer-pulse 0.8s ease-in-out infinite;
+}
+
+.hud-timer-plaque.is-critical .hud-timer-value {
+  color: #ff7f73;
+}
+
+@keyframes timer-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
 .hud-dot {
   width: 7px;
   height: 7px;
