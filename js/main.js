@@ -220,10 +220,14 @@
         this.state.titleAlpha += (targetAlpha - this.state.titleAlpha) * Math.min(1, dt * 4.5);
 
         if (phaseEl) {
-          phaseEl.textContent =
-            stats.hits > 0 || stats.wallSlams > 0
-              ? `Hits: ${stats.hits} · Slams: ${stats.wallSlams} · KO: ${stats.defeated}`
-              : "Hold J to Charge Push";
+          if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
+            const prof = this.knight.getKnockbackProfile();
+            phaseEl.textContent = `Aim: ${prof.label} · ${Math.round(this.knight.chargeRatio * 100)}%`;
+          } else if (stats.hits > 0 || stats.wallSlams > 0) {
+            phaseEl.textContent = `Hits: ${stats.hits} · Slams: ${stats.wallSlams} · KO: ${stats.defeated}`;
+          } else {
+            phaseEl.textContent = "Hold J (+W/S) · K+J Bash";
+          }
         }
         if (stateEl) {
           stateEl.textContent = this.knight.getStateLabel();
@@ -251,7 +255,7 @@
           enemies[i].render(ctx);
         }
 
-        this.knight.render(ctx);
+        this.knight.render(ctx, enemies);
         this.effects.render(ctx);
         ctx.restore();
       },
@@ -268,7 +272,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 5 · Knockback Physics";
+      statusEl.textContent = "Phase 6 · Knockback Mechanic";
     }
 
     loop.start();

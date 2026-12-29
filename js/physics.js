@@ -186,43 +186,74 @@
           enemy.lastHitAttackId = hitbox.attackId;
 
           const dirX = hitbox.facing;
-          this.applyKnockback(enemy, dirX, hitbox.knockbackForce, hitbox.liftForce);
+          const dist = Math.abs(enemy.x - knight.x);
+          const isSweetSpot =
+            hitbox.mode !== "bash" && dist <= knight.spec.sweetSpotRange;
+          const forceMult = isSweetSpot ? knight.spec.sweetSpotBonus : 1;
+          const totalForce = hitbox.knockbackForce * forceMult;
+
+          this.applyKnockback(enemy, dirX, totalForce, hitbox.liftForce);
 
           const isCharged = hitbox.isCharged;
+          const isBash = hitbox.mode === "bash";
           enemy.takeDamage(hitbox.damage);
 
           const contactX = enemy.x - dirX * (enemy.width * 0.35);
           const contactY = enemy.y - enemy.height * 0.55;
 
           if (effects) {
-            effects.addHitstop(isCharged ? phys.hitstopHeavy : phys.hitstopLight);
-            effects.addShake(isCharged ? 10 : 5.5);
+            effects.addHitstop(
+              isCharged || isSweetSpot ? phys.hitstopHeavy : phys.hitstopLight
+            );
+            effects.addShake(isCharged ? 10.5 : isBash ? 7.5 : isSweetSpot ? 8 : 5.5);
+
+            const ringColor = isBash
+              ? "#b8e6ff"
+              : hitbox.mode === "launch"
+                ? "#a3e4ff"
+                : hitbox.mode === "low"
+                  ? "#ffb05c"
+                  : isCharged
+                    ? "#fff0b3"
+                    : "#f5c267";
+
             effects.spawnRing(contactX, contactY, {
               startR: 6,
-              endR: isCharged ? 66 : 42,
-              color: isCharged ? "#fff0b3" : "#f5c267",
-              lineWidth: isCharged ? 6 : 4,
+              endR: isCharged || isSweetSpot ? 68 : 44,
+              color: ringColor,
+              lineWidth: isCharged || isBash ? 6 : 4,
               maxLife: isCharged ? 0.28 : 0.2,
             });
-            effects.spawnBurst(contactX, contactY, isCharged ? 18 : 10, {
-              color: isCharged ? "#fff0b3" : "#ffcf6e",
+            effects.spawnBurst(contactX, contactY, isCharged ? 18 : 11, {
+              color: ringColor,
               dirX,
               spread: 1.5,
               speedMin: isCharged ? 150 : 100,
-              speedMax: isCharged ? 390 : 270,
-              upBias: 50,
+              speedMax: isCharged ? 390 : 280,
+              upBias: hitbox.mode === "launch" ? 130 : 50,
             });
-            const label = isCharged
-              ? `HEAVY PUSH! x${(1 + hitbox.chargeRatio * 0.85).toFixed(1)}`
-              : "PUSH!";
+
+            let label = "PUSH!";
+            if (isBash) {
+              label = "SHIELD BASH!";
+            } else if (hitbox.mode === "launch") {
+              label = isCharged ? "MEGA LAUNCH!" : "LAUNCH!";
+            } else if (hitbox.mode === "low") {
+              label = isCharged ? "BATTERING DRIVE!" : "LOW DRIVE!";
+            } else if (isCharged) {
+              label = `HEAVY PUSH! x${(1 + hitbox.chargeRatio * 0.85).toFixed(1)}`;
+            } else if (isSweetSpot) {
+              label = "SWEET SPOT!";
+            }
+
             effects.spawnPopup(enemy.x, enemy.y - enemy.height - 14, label, {
-              color: isCharged ? "#fff0b3" : "#f7d58b",
-              size: isCharged ? 14 : 12,
+              color: ringColor,
+              size: isCharged || isBash || isSweetSpot ? 14 : 12,
             });
           }
 
           if (callbacks && callbacks.onHit) {
-            callbacks.onHit(enemy, hitbox);
+            callbacks.onHit(enemy, hitbox, isSweetSpot);
           }
         }
       }

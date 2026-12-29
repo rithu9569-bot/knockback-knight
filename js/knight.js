@@ -68,7 +68,9 @@
       this.attackTriggeredBurst = false;
       this.chargeTime = 0;
       this.chargeRatio = 0;
+      this.attackMode = "drive"; // "drive" | "low" | "launch" | "bash"
       this.pointerAttackHeld = false;
+      this.fullChargeFlashed = false;
 
       // Shield guard flag
       this.guarding = false;
@@ -104,7 +106,9 @@
       this.attackBufferTimer = 0;
       this.chargeTime = 0;
       this.chargeRatio = 0;
+      this.attackMode = "drive";
       this.pointerAttackHeld = false;
+      this.fullChargeFlashed = false;
       this.guarding = false;
       this.fastFalling = false;
       this.particles.length = 0;
@@ -122,33 +126,116 @@
     }
 
     /**
-     * Returns the active knockback sword hitbox in arena coordinates,
-     * scaled by controlled charge power when held before releasing.
+     * Computes exact knockback force, lift, range, and damage for a given mode
+     * and charge ratio so the preview indicator and actual attack match 1:1.
+     */
+    getKnockbackProfile(modeOverride, chargeOverride) {
+      const mode = modeOverride || this.attackMode || "drive";
+      const charge =
+        chargeOverride !== undefined ? chargeOverride : this.chargeRatio;
+
+      if (mode === "bash") {
+        return {
+          mode: "bash",
+          label: "Shield Bash",
+          range: this.spec.shieldBashRange,
+          height: this.spec.shieldBashHeight,
+          knockbackForce: this.spec.shieldBashForce,
+          liftForce: this.spec.shieldBashLift,
+          damage: this.spec.shieldBashDamage,
+          chargeRatio: 0,
+          isCharged: false,
+          angleRad: -0.22,
+        };
+      }
+
+      const mult = 1 + charge * (this.spec.knockbackMaxMultiplier - 1);
+      let horizMult = 1;
+      let liftMult = 0.9 + charge * 0.45;
+      let label = "Drive";
+      let angleRad = -0.32;
+
+      if (mode === "low") {
+        horizMult = this.spec.lowDriveHorizMult;
+        liftMult = this.spec.lowDriveLiftMult;
+        label = "Low Drive";
+        angleRad = -0.12;
+      } else if (mode === "launch") {
+        horizMult = this.spec.launchHorizMult;
+        liftMult = this.spec.launchLiftMult * (0.9 + charge * 0.25);
+        label = "Launch";
+        angleRad = -0.92;
+      }
+
+      return {
+        mode,
+        label,
+        range: this.spec.attackRange + charge * 20,
+        height: this.spec.attackHeight + charge * 10,
+        knockbackForce: this.spec.knockbackForce * mult * horizMult,
+        liftForce: this.spec.knockbackLift * liftMult,
+        damage: Math.round(this.spec.knockbackDamage * (1 + charge * 0.65)),
+        chargeRatio: charge,
+        isCharged: charge >= this.spec.attackChargeMinBonus,
+        angleRad,
+      };
+    }
+
+    /**
+     * Returns the knockback hitbox rectangle for either active frames or preview.
+     */
+    _buildHitboxFromProfile(profile) {
+      const offsetX = profile.mode === "bash" ? 2 : 8;
+      const x =
+        this.facing === 1
+          ? this.x + offsetX
+          : this.x - offsetX - profile.range;
+      const y = this.y - this.height + 4 - profile.chargeRatio * 6;
+      return {
+        x,
+        y,
+        width: profile.range,
+        height: profile.height,
+        facing: this.facing,
+        mode: profile.mode,
+        modeLabel: profile.label,
+        knockbackForce: profile.knockbackForce,
+        liftForce: profile.liftForce,
+        damage: profile.damage,
+        chargeRatio: profile.chargeRatio,
+        isCharged: profile.isCharged,
+        attackId: this.attackId,
+      };
+    }
+
+    /**
+     * Returns the active knockback sword/shield hitbox in arena coordinates,
+     * scaled by controlled charge power and directional mode.
      */
     getAttackHitbox() {
       if (this.attackPhase !== "active") {
         return null;
       }
+      return this._buildHitboxFromProfile(this.getKnockbackProfile());
+    }
 
-      const isCharged = this.chargeRatio >= this.spec.attackChargeMinBonus;
-      const mult = 1 + this.chargeRatio * (this.spec.knockbackMaxMultiplier - 1);
-      const range = this.spec.attackRange + this.chargeRatio * 20;
-      const h = this.spec.attackHeight + this.chargeRatio * 10;
-      const x = this.facing === 1 ? this.x + 8 : this.x - 8 - range;
-      const y = this.y - this.height + 4 - this.chargeRatio * 6;
-      return {
-        x,
-        y,
-        width: range,
-        height: h,
-        facing: this.facing,
-        knockbackForce: this.spec.knockbackForce * mult,
-        liftForce: this.spec.knockbackLift * (0.9 + this.chargeRatio * 0.45),
-        damage: Math.round(this.spec.knockbackDamage * (1 + this.chargeRatio * 0.65)),
-        chargeRatio: this.chargeRatio,
-        isCharged,
-        attackId: this.attackId,
-      };
+    /**
+     * Returns enemies currently inside the charged knockback blast zone
+     * for live diegetic target locking before release.
+     */
+    getPreviewTargets(enemies) {
+      if (!enemies || this.attackPhase !== "charge" || !KK.Physics) {
+        return [];
+      }
+      const box = this._buildHitboxFromProfile(this.getKnockbackProfile());
+      const hits = [];
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (!enemy.dead && KK.Physics.rectsOverlap(box, enemy.getBodyHitbox())) {
+          hits.push(enemy);
+        }
+      }
+      return hits;
     }
 
     getBodyHitbox() {
@@ -162,16 +249,20 @@
 
     getStateLabel() {
       if (this.state === "attack") {
+        const profile = this.getKnockbackProfile();
         if (this.attackPhase === "charge") {
           const pct = Math.round(this.chargeRatio * 100);
-          return pct > 10 ? `Charge ${pct}%` : "Charge";
+          return pct > 10 ? `${profile.label} ${pct}%` : profile.label;
+        }
+        if (this.attackMode === "bash" && this.attackPhase === "active") {
+          return "Shield Bash!";
         }
         return this.attackPhase === "windup"
           ? "Wind-Up"
           : this.attackPhase === "active"
             ? this.chargeRatio >= this.spec.attackChargeMinBonus
-              ? "Heavy Push!"
-              : "Push!"
+              ? `Heavy ${profile.label}!`
+              : `${profile.label}!`
             : "Recover";
       }
       if (this.state === "guard") return "Guard";
@@ -265,19 +356,29 @@
         this.skidCooldown = Math.max(0, this.skidCooldown - dt);
       }
 
-      // Start controlled knockback attack (instant release on tap, charge while held)
+      // Start controlled knockback attack (Guard + J = instant Shield Bash!)
       const isAttacking = this.attackPhase !== "none";
       if (!isAttacking && this.attackCooldown <= 0 && this.attackBufferTimer > 0) {
         this.attackBufferTimer = 0;
         this.attackTimer = 0;
         this.chargeTime = 0;
         this.chargeRatio = 0;
-        this.attackPhase = attackHeld ? "charge" : "windup";
+        this.fullChargeFlashed = false;
         this.attackId += 1;
         this.attackTriggeredBurst = false;
-        this.guarding = false;
         if (moveDir !== 0) {
           this.facing = moveDir;
+        }
+
+        if (wantsGuard && this.grounded) {
+          // Instant Shield Bash!
+          this.attackMode = "bash";
+          this.attackPhase = "windup";
+          this.guarding = true;
+        } else {
+          this.attackMode = fastFallHeld ? "low" : jumpHeld ? "launch" : "drive";
+          this.attackPhase = attackHeld ? "charge" : "windup";
+          this.guarding = false;
         }
       }
 
@@ -286,6 +387,15 @@
         if (moveDir !== 0) {
           this.facing = moveDir;
         }
+        // Allow aiming knockback angle dynamically while holding charge!
+        if (fastFallHeld) {
+          this.attackMode = "low";
+        } else if (jumpHeld) {
+          this.attackMode = "launch";
+        } else {
+          this.attackMode = "drive";
+        }
+
         if (attackHeld) {
           this.chargeTime = Math.min(
             this.spec.attackChargeMaxTime,
@@ -298,6 +408,10 @@
             0,
             1
           );
+          if (this.chargeRatio >= 1 && !this.fullChargeFlashed) {
+            this.fullChargeFlashed = true;
+            this._spawnSlashSparks();
+          }
           if (this.chargeTime > 0.15 && Math.random() < 0.4) {
             this._spawnChargeSpark();
           }
@@ -308,9 +422,10 @@
         }
       } else if (this.attackPhase !== "none") {
         this.attackTimer += dt;
-        const tWindup = this.spec.attackWindup;
-        const tActiveEnd = tWindup + this.spec.attackActive;
-        const tTotal = this.getAttackTotalDuration();
+        const isBash = this.attackMode === "bash";
+        const tWindup = isBash ? 0.035 : this.spec.attackWindup;
+        const tActiveEnd = tWindup + (isBash ? 0.12 : this.spec.attackActive);
+        const tTotal = tActiveEnd + (isBash ? 0.11 : this.spec.attackRecovery);
 
         if (this.attackTimer < tWindup) {
           this.attackPhase = "windup";
@@ -318,13 +433,10 @@
           this.attackPhase = "active";
           if (!this.attackTriggeredBurst) {
             this.attackTriggeredBurst = true;
-            // Subtle forward lunge scaled by charge ratio
-            this.vx =
-              this.facing *
-              this.spec.attackLungeSpeed *
-              (1 + this.chargeRatio * 0.55);
-            this.scaleX = 1.12 + this.chargeRatio * 0.08;
-            this.scaleY = 0.91 - this.chargeRatio * 0.06;
+            const lungeMult = isBash ? 1.4 : 1 + this.chargeRatio * 0.55;
+            this.vx = this.facing * this.spec.attackLungeSpeed * lungeMult;
+            this.scaleX = isBash ? 1.18 : 1.12 + this.chargeRatio * 0.08;
+            this.scaleY = isBash ? 0.88 : 0.91 - this.chargeRatio * 0.06;
             this._spawnSlashSparks();
           }
         } else if (this.attackTimer < tTotal) {
@@ -332,7 +444,10 @@
         } else {
           this.attackPhase = "none";
           this.chargeRatio = 0;
-          this.attackCooldown = this.spec.attackCooldown;
+          this.attackCooldown = isBash
+            ? this.spec.shieldBashCooldown
+            : this.spec.attackCooldown;
+          this.attackMode = "drive";
         }
       }
 
@@ -379,8 +494,8 @@
         this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       }
 
-      // Execute jump if buffered and within coyote time
-      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+      // Execute jump if buffered and within coyote time (unless charging an upward Launch aim!)
+      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.attackPhase !== "charge") {
         this.vy = this.spec.jumpVelocity;
         this.grounded = false;
         this.fastFalling = false;
@@ -564,9 +679,14 @@
       }
     }
 
-    render(ctx) {
+    render(ctx, enemies) {
       // Draw ground-space dust particles behind knight
       this._renderParticles(ctx, "dust");
+
+      // Diegetic target lock brackets beneath enemies inside the knockback blast zone
+      if (this.attackPhase === "charge" && this.chargeTime > 0.08 && enemies) {
+        this._drawKnockbackPreview(ctx, enemies);
+      }
 
       // Contact shadow anchored to the arena floor beneath the knight
       const heightAboveFloor = Math.max(0, this.arena.groundY - this.y);
@@ -626,9 +746,13 @@
       // 8. Front heraldic shield & off-hand arm
       this._drawShieldArm(ctx, pose);
 
-      // 9. Sweeping crescent knockback slash arc during active swing
+      // 9. Sweeping crescent knockback slash arc OR shield bash wave during active swing
       if (this.state === "attack" && this.attackPhase === "active") {
-        this._drawSlashArc(ctx);
+        if (this.attackMode === "bash") {
+          this._drawShieldBashWave(ctx);
+        } else {
+          this._drawSlashArc(ctx);
+        }
       } else if (
         this.state === "attack" &&
         (this.attackPhase === "windup" || this.attackPhase === "charge")
@@ -756,7 +880,19 @@
         const a = this.spec.attackActive;
         const r = this.spec.attackRecovery;
 
-        if (this.attackPhase === "charge") {
+        if (this.attackMode === "bash") {
+          const isAct = this.attackPhase === "active";
+          pose.bodyLean = isAct ? 0.24 : -0.08;
+          pose.bodyBob = isAct ? 2 : 4;
+          pose.frontLegX = isAct ? 14 : 9;
+          pose.backLegX = isAct ? -12 : -11;
+          pose.shieldX = isAct ? 24 : 11;
+          pose.shieldY = -34;
+          pose.shieldScale = isAct ? 1.18 : 1.05;
+          pose.swordX = -6;
+          pose.swordY = -38;
+          pose.swordAngle = -2.25;
+        } else if (this.attackPhase === "charge") {
           const p = this.chargeRatio;
           const shake = p > 0.35 ? Math.sin(this.animTime * 48) * 1.4 * p : 0;
           pose.bodyLean = -0.18 - 0.14 * p;
@@ -1193,17 +1329,113 @@
       ctx.restore();
     }
 
+    _drawKnockbackPreview(ctx, enemies) {
+      const profile = this.getKnockbackProfile();
+      const box = this._buildHitboxFromProfile(profile);
+      const pulse = 0.72 + 0.28 * Math.sin(this.animTime * 16);
+
+      // Subtle translucent knockback reach zone
+      ctx.save();
+      ctx.fillStyle = `rgba(247, 200, 96, ${(0.07 + this.chargeRatio * 0.08).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(247, 213, 139, ${(0.32 * pulse + this.chargeRatio * 0.25).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 5]);
+      ctx.fillRect(box.x, box.y, box.width, box.height);
+      ctx.strokeRect(box.x, box.y, box.width, box.height);
+      ctx.setLineDash([]);
+
+      // Directional launch vector arrow anchored near knight's chest
+      const originX = this.x + this.facing * 24;
+      const originY = this.y - 34;
+      const arrowLen = 36 + this.chargeRatio * 44;
+      const angle = profile.angleRad;
+      const tipX = originX + Math.cos(angle) * arrowLen * this.facing;
+      const tipY = originY + Math.sin(angle) * arrowLen;
+
+      ctx.strokeStyle =
+        profile.mode === "launch"
+          ? "#a3e4ff"
+          : profile.mode === "low"
+            ? "#ffaa5c"
+            : "#ffe596";
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = 2.6 + this.chargeRatio * 1.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(originX, originY);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+
+      // Arrowhead
+      const headLen = 9 + this.chargeRatio * 3;
+      const dirAngle = Math.atan2(tipY - originY, tipX - originX);
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(
+        tipX - headLen * Math.cos(dirAngle - 0.52),
+        tipY - headLen * Math.sin(dirAngle - 0.52)
+      );
+      ctx.lineTo(
+        tipX - headLen * Math.cos(dirAngle + 0.52),
+        tipY - headLen * Math.sin(dirAngle + 0.52)
+      );
+      ctx.closePath();
+      ctx.fill();
+
+      // Lock-on ring beneath each targeted enemy
+      const targets = this.getPreviewTargets(enemies);
+      for (let i = 0; i < targets.length; i++) {
+        const e = targets[i];
+        const rx = e.width * 0.65 * pulse;
+        ctx.strokeStyle = "#ffe596";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(e.x, this.arena.groundY, rx, 7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawShieldBashWave(ctx) {
+      const p = clamp((this.attackTimer - 0.035) / 0.12, 0, 1);
+      const alpha = Math.max(0, 1 - p * 0.8);
+      ctx.save();
+      ctx.translate(30 + p * 18, -34);
+      ctx.strokeStyle = `rgba(182, 224, 255, ${(alpha * 0.92).toFixed(3)})`;
+      ctx.lineWidth = 9 * (1 - p * 0.45);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 + p * 14, -1.1, 1.1);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 244, 198, ${(alpha * 0.95).toFixed(3)})`;
+      ctx.lineWidth = 4 * (1 - p * 0.35);
+      ctx.beginPath();
+      ctx.arc(4, 0, 22 + p * 12, -0.95, 0.95);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     _drawChargeBar(ctx) {
-      const barW = 48;
+      const profile = this.getKnockbackProfile();
+      const barW = 54;
       const barH = 5;
       const x = this.x - barW * 0.5;
-      const y = this.y + 8;
+      const y = this.y + 9;
       ctx.save();
-      ctx.fillStyle = "rgba(10, 12, 20, 0.8)";
+      ctx.fillStyle = "rgba(10, 12, 20, 0.84)";
       ctx.fillRect(x - 1, y - 1, barW + 2, barH + 2);
       const fillGrad = ctx.createLinearGradient(x, y, x + barW, y);
-      fillGrad.addColorStop(0, "#e0a344");
-      fillGrad.addColorStop(1, "#fff2bd");
+      if (profile.mode === "launch") {
+        fillGrad.addColorStop(0, "#4eb3e8");
+        fillGrad.addColorStop(1, "#e2f7ff");
+      } else if (profile.mode === "low") {
+        fillGrad.addColorStop(0, "#e86a2a");
+        fillGrad.addColorStop(1, "#ffd28a");
+      } else {
+        fillGrad.addColorStop(0, "#e0a344");
+        fillGrad.addColorStop(1, "#fff2bd");
+      }
       ctx.fillStyle = fillGrad;
       ctx.fillRect(x, y, barW * this.chargeRatio, barH);
       ctx.restore();

@@ -67,6 +67,20 @@
       knockbackMaxMultiplier: 1.85,
       knockbackLift: 260,
       knockbackDamage: 18,
+
+      // Phase 6 controlled knockback tuning (directional modes, sweet-spot, shield bash)
+      sweetSpotRange: 54,
+      sweetSpotBonus: 1.18,
+      lowDriveHorizMult: 1.24,
+      lowDriveLiftMult: 0.48,
+      launchHorizMult: 0.62,
+      launchLiftMult: 1.72,
+      shieldBashRange: 64,
+      shieldBashHeight: 58,
+      shieldBashForce: 620,
+      shieldBashLift: 170,
+      shieldBashDamage: 8,
+      shieldBashCooldown: 0.22,
     }),
 
     // Physics tuning for knockback transfer, friction, wall slams, and chain hits.
