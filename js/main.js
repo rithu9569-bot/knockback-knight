@@ -21,7 +21,7 @@
     const remainingEl = document.getElementById("hud-remaining");
     const hudTopEl = document.getElementById("hud-top");
 
-    // Main Menu & modal controls
+    // Main Menu, Modals & Pause Overlay controls
     const mainMenuEl = document.getElementById("main-menu");
     const menuBestScoreEl = document.getElementById("menu-best-score");
     const modalInstructionsEl = document.getElementById("modal-instructions");
@@ -31,6 +31,18 @@
     const btnAbout = document.getElementById("btn-about");
     const btnInstructionsBack = document.getElementById("btn-instructions-back");
     const btnAboutBack = document.getElementById("btn-about-back");
+    const modalPauseEl = document.getElementById("modal-pause");
+    const btnResume = document.getElementById("btn-resume");
+    const btnPauseRestartLevel = document.getElementById("btn-pause-restart-level");
+    const btnPauseRestart = document.getElementById("btn-pause-restart");
+    const btnPauseMenu = document.getElementById("btn-pause-menu");
+    const btnHudPause = document.getElementById("btn-hud-pause");
+    const btnHudRestart = document.getElementById("btn-hud-restart");
+    const btnHudMenu = document.getElementById("btn-hud-menu");
+    const endActionsEl = document.getElementById("end-actions");
+    const btnEndNext = document.getElementById("btn-end-next");
+    const btnEndRestart = document.getElementById("btn-end-restart");
+    const btnEndMenu = document.getElementById("btn-end-menu");
 
     const keyEls = {
       left: document.getElementById("key-left"),
@@ -42,6 +54,7 @@
       spawn: document.getElementById("key-spawn"),
       hitbox: document.getElementById("key-hitbox"),
       mute: document.getElementById("key-mute"),
+      pause: document.getElementById("key-pause"),
       menu: document.getElementById("key-menu"),
       reset: document.getElementById("key-reset"),
     };
@@ -54,6 +67,7 @@
     const score = new KK.ScoreManager(CONFIG);
     const timer = new KK.LevelTimer(CONFIG);
     const tutorial = new KK.TutorialManager(CONFIG);
+    const fsm = new KK.GameStateMachine("menu");
 
     // Spawn the Knight safely on the wide central moonlit deck.
     const spawnX = 450;
@@ -101,7 +115,6 @@
       const spec = getArenaSpec(levelNum);
       if (!spec) return null;
 
-      // Mutate active mutable arrays/refs on CONFIG for Physics, Collision & Scene
       CONFIG.platforms = spec.platforms;
       CONFIG.obstacles = spec.obstacles || [];
       CONFIG.hazards = Object.assign({}, CONFIG.hazards, {
@@ -133,7 +146,6 @@
 
     function pickProgressiveEnemyType(levelNum) {
       if (levelNum === 1) {
-        // Level 1 progressively introduces Goblin -> Skeleton -> Iron Brute
         if (tutorial.stepIndex <= 1) return "goblin";
         if (tutorial.stepIndex === 2) return Math.random() < 0.6 ? "skeleton" : "goblin";
         return Math.random() < 0.45 ? "brute" : Math.random() < 0.65 ? "skeleton" : "goblin";
@@ -186,14 +198,14 @@
         tutorial.start();
       }
       spawnInitialEnemies(levelNum);
-      game.state.phase = "playing";
+      fsm.transition("playing");
       timer.resume();
     }
 
     function openMainMenu() {
       applyArenaLayout(1);
-      game.state.phase = "menu";
-      game.state.activeModal = "none";
+      fsm.transition("menu");
+      fsm.activeModal = "none";
       timer.pause();
       tutorial.stop();
       knight.reset(spawnX, CONFIG.arena.groundY);
@@ -203,12 +215,26 @@
       syncMenuVisibility();
     }
 
+    function pauseGame() {
+      if (!fsm.is("playing")) return;
+      timer.pause();
+      fsm.transition("paused");
+      syncMenuVisibility();
+    }
+
+    function resumeGame() {
+      if (!fsm.is("paused")) return;
+      fsm.transition("playing");
+      timer.resume();
+      syncMenuVisibility();
+    }
+
     function startNewGame() {
       if (KK.audio) {
         KK.audio.unlock();
         KK.audio.playLevelClear();
       }
-      game.state.activeModal = "none";
+      fsm.activeModal = "none";
       knight.reset(spawnX, CONFIG.arena.groundY);
       effects.reset();
       score.reset();
@@ -217,8 +243,9 @@
     }
 
     function syncMenuVisibility() {
-      const inMenu = game.state.phase === "menu";
-      const modal = game.state.activeModal;
+      const inMenu = fsm.is("menu");
+      const inPaused = fsm.is("paused");
+      const modal = fsm.activeModal;
 
       if (hudTopEl) {
         hudTopEl.classList.toggle("is-hidden", inMenu);
@@ -239,9 +266,42 @@
         modalAboutEl.classList.toggle("is-hidden", !showAbout);
         modalAboutEl.hidden = !showAbout;
       }
+      if (modalPauseEl) {
+        modalPauseEl.classList.toggle("is-hidden", !inPaused);
+        modalPauseEl.hidden = !inPaused;
+      }
+      if (btnHudPause) {
+        btnHudPause.classList.toggle("is-paused", inPaused);
+        const label = btnHudPause.querySelector(".hud-btn-label");
+        if (label) label.textContent = inPaused ? "Resume" : "Pause";
+      }
+      const isEndOverlay =
+        fsm.is("level_completed") || fsm.is("victory") || fsm.is("game_over");
+      if (endActionsEl) {
+        endActionsEl.classList.toggle("is-hidden", !isEndOverlay);
+        endActionsEl.hidden = !isEndOverlay;
+      }
+      if (btnEndNext) {
+        const showNext = fsm.is("level_completed") || fsm.is("victory");
+        btnEndNext.hidden = !showNext;
+        btnEndNext.textContent = fsm.is("victory")
+          ? `Endless Level ${timer.level + 1}`
+          : `Level ${timer.level + 1}`;
+      }
       if (menuBestScoreEl) {
         menuBestScoreEl.textContent = `${score.bestScore}`;
       }
+    }
+
+    fsm.onTransition(() => {
+      syncMenuVisibility();
+    });
+
+    function restartCurrentLevel() {
+      knight.reset(spawnX, CONFIG.arena.groundY);
+      effects.reset();
+      startLevel(timer.level);
+      syncMenuVisibility();
     }
 
     function resetArena() {
@@ -256,29 +316,49 @@
     if (btnInstructions) {
       btnInstructions.addEventListener("click", () => {
         if (KK.audio) KK.audio.unlock();
-        game.state.activeModal = "instructions";
+        fsm.activeModal = "instructions";
         syncMenuVisibility();
       });
     }
     if (btnAbout) {
       btnAbout.addEventListener("click", () => {
         if (KK.audio) KK.audio.unlock();
-        game.state.activeModal = "about";
+        fsm.activeModal = "about";
         syncMenuVisibility();
       });
     }
     if (btnInstructionsBack) {
       btnInstructionsBack.addEventListener("click", () => {
-        game.state.activeModal = "none";
+        fsm.activeModal = "none";
         syncMenuVisibility();
       });
     }
     if (btnAboutBack) {
       btnAboutBack.addEventListener("click", () => {
-        game.state.activeModal = "none";
+        fsm.activeModal = "none";
         syncMenuVisibility();
       });
     }
+    if (btnResume) btnResume.addEventListener("click", resumeGame);
+    if (btnPauseRestartLevel) btnPauseRestartLevel.addEventListener("click", restartCurrentLevel);
+    if (btnPauseRestart) btnPauseRestart.addEventListener("click", resetArena);
+    if (btnPauseMenu) btnPauseMenu.addEventListener("click", openMainMenu);
+    if (btnHudPause) {
+      btnHudPause.addEventListener("click", () => {
+        if (fsm.is("playing")) pauseGame();
+        else if (fsm.is("paused")) resumeGame();
+      });
+    }
+    if (btnHudRestart) btnHudRestart.addEventListener("click", resetArena);
+    if (btnHudMenu) btnHudMenu.addEventListener("click", openMainMenu);
+    if (btnEndNext) {
+      btnEndNext.addEventListener("click", () => {
+        startLevel(timer.level + 1);
+        syncMenuVisibility();
+      });
+    }
+    if (btnEndRestart) btnEndRestart.addEventListener("click", resetArena);
+    if (btnEndMenu) btnEndMenu.addEventListener("click", openMainMenu);
 
     // Unlock Web Audio cleanly on the first keyboard or pointer gesture
     const unlockAudio = () => {
@@ -287,17 +367,18 @@
     window.addEventListener("keydown", unlockAudio, { once: true });
     canvasEl.addEventListener("pointerdown", unlockAudio, { once: true });
 
-    // Pointer support: advance on level clear, restart on game over, or charge slash
+    // Pointer support: advance on level_completed / victory, restart on game_over, or charge slash
     canvasEl.addEventListener("pointerdown", (event) => {
       if (event.button === 0) {
-        if (game.state.phase === "level_clear") {
+        if (fsm.is("level_completed") || fsm.is("victory")) {
           startLevel(timer.level + 1);
           return;
         }
-        if (game.state.phase === "time_up" || (knight.dead && knight.deathTimer > 0.45)) {
+        if (fsm.is("game_over") && fsm.timeInState > 0.35) {
           resetArena();
           return;
         }
+        if (!fsm.is("playing")) return;
         const pt = gameCanvas.toLogicalPoint(event.clientX, event.clientY);
         if (Math.abs(pt.x - knight.x) > 8) {
           knight.facing = pt.x >= knight.x ? 1 : -1;
@@ -325,7 +406,8 @@
       if (keyEls.spawn) keyEls.spawn.classList.toggle("is-active", activeInput.isDown("KeyE"));
       if (keyEls.hitbox) keyEls.hitbox.classList.toggle("is-active", game.debugColliders);
       if (keyEls.mute && KK.audio) keyEls.mute.classList.toggle("is-active", KK.audio.muted);
-      if (keyEls.menu) keyEls.menu.classList.toggle("is-active", game.state.phase === "menu");
+      if (keyEls.pause) keyEls.pause.classList.toggle("is-active", fsm.is("paused"));
+      if (keyEls.menu) keyEls.menu.classList.toggle("is-active", fsm.is("menu"));
       if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
     }
 
@@ -341,6 +423,7 @@
       score,
       timer,
       tutorial,
+      fsm,
       get stats() {
         return score.stats;
       },
@@ -349,25 +432,42 @@
         return enemies;
       },
       state: {
-        phase: "menu", // "menu" | "playing" | "level_clear" | "time_up" | "defeat"
-        activeModal: "none", // "none" | "instructions" | "about"
+        get phase() {
+          return fsm.current;
+        },
+        set phase(val) {
+          if (val !== fsm.current) {
+            fsm.transition(val);
+          }
+        },
+        get activeModal() {
+          return fsm.activeModal;
+        },
+        set activeModal(val) {
+          fsm.activeModal = val;
+        },
         time: 0,
         titleAlpha: 0,
       },
       update(dt, elapsed) {
         this.state.time = elapsed;
-        this.scene.update(dt, elapsed);
-        this.hazards.update(dt);
-        this.effects.update(dt);
-        this.score.update(dt);
+        fsm.update(dt);
 
         if (this.input.wasPressed("Escape")) {
-          if (this.state.phase === "menu" && this.state.activeModal !== "none") {
-            this.state.activeModal = "none";
+          if (fsm.is("menu") && fsm.activeModal !== "none") {
+            fsm.activeModal = "none";
             syncMenuVisibility();
-          } else if (this.state.phase !== "menu") {
+          } else if (fsm.is("playing")) {
+            pauseGame();
+          } else if (fsm.is("paused")) {
+            resumeGame();
+          } else if (!fsm.is("menu")) {
             openMainMenu();
           }
+        }
+        if (this.input.wasPressed("KeyP")) {
+          if (fsm.is("playing")) pauseGame();
+          else if (fsm.is("paused")) resumeGame();
         }
         if (this.input.wasPressed("KeyH")) {
           this.debugColliders = !this.debugColliders;
@@ -377,8 +477,20 @@
           KK.audio.toggleMute();
         }
 
-        // Main menu backdrop stays alive while gameplay is paused
-        if (this.state.phase === "menu") {
+        // Freeze background/world when paused
+        if (fsm.is("paused")) {
+          this._syncHud();
+          syncKeyIndicators(this.input, this.knight);
+          this.input.endFrame();
+          return;
+        }
+
+        this.scene.update(dt, elapsed);
+        this.hazards.update(dt);
+        this.effects.update(dt);
+        this.score.update(dt);
+
+        if (fsm.is("menu")) {
           this._syncHud();
           syncKeyIndicators(this.input, this.knight);
           this.input.endFrame();
@@ -389,8 +501,8 @@
           resetArena();
         }
 
-        // Handle Level Clear / Time's Up keyboard progression
-        if (this.state.phase === "level_clear") {
+        // Handle Level Completed / Grand Victory progression
+        if (fsm.is("level_completed") || fsm.is("victory")) {
           if (
             this.input.wasPressed("Space") ||
             this.input.wasPressed("Enter")
@@ -403,10 +515,15 @@
           return;
         }
 
-        if (this.state.phase === "time_up") {
+        // Handle Game Over replay
+        if (fsm.is("game_over")) {
+          if (this.knight.dead) {
+            this.knight.deathTimer += dt;
+            this.knight.displayHp += (0 - this.knight.displayHp) * Math.min(1, dt * 8);
+          }
           if (
-            this.input.wasPressed("Space") ||
-            this.input.wasPressed("Enter")
+            fsm.timeInState > 0.35 &&
+            (this.input.wasPressed("Space") || this.input.wasPressed("Enter"))
           ) {
             resetArena();
           }
@@ -423,14 +540,8 @@
           this.tutorial.skipToFinal();
         }
 
-        // Start level countdown timer once player acts on title screen
-        if (this.knight.hasInteracted && this.state.phase === "title") {
-          this.state.phase = "playing";
-          timer.resume();
-        }
-
         // Advance level countdown timer during active play
-        if (this.state.phase === "playing" && !this.knight.dead) {
+        if (fsm.is("playing") && !this.knight.dead) {
           timer.update(dt, {
             onSecondTick: (wholeSecs, urgency) => {
               if (urgency === "critical" && KK.audio) {
@@ -438,7 +549,7 @@
               }
             },
             onExpire: () => {
-              this.state.phase = "time_up";
+              fsm.transition("game_over", { reason: "time_up" });
               this.effects.addScreenFlash("#ff6b4a", 0.3);
               if (KK.audio) KK.audio.playTimeUp();
             },
@@ -446,12 +557,11 @@
         }
 
         // Freeze entity simulation briefly during hitstop for punchy impact feel
-        if (!this.effects.isFrozen() && this.state.phase !== "time_up") {
+        if (!this.effects.isFrozen() && fsm.is("playing")) {
           if (!this.knight.dead) {
             this.knight.update(dt, this.input, this.hazards);
             this.tutorial.update(dt, this.knight, this.effects);
 
-            // Resolve controlled knockback sword attack against nearby enemies
             KK.Physics.resolveKnightAttack(
               this.knight,
               enemies,
@@ -465,10 +575,8 @@
               }
             );
           } else {
-            this.state.phase = "defeat";
             timer.pause();
-            this.knight.deathTimer += dt;
-            this.knight.displayHp += (0 - this.knight.displayHp) * Math.min(1, dt * 8);
+            fsm.transition("game_over", { reason: "defeat" });
             if (!defeatHandled) {
               defeatHandled = true;
               this.effects.addShake(13);
@@ -488,7 +596,6 @@
             }
           }
 
-          // Update enemies & wall-slam physics (stay passive during Tutorial Step 1)
           const aiTarget = this.tutorial.isPassiveWarmup() ? null : this.knight;
           for (let i = 0; i < enemies.length; i++) {
             enemies[i].update(dt, aiTarget, this.effects, {
@@ -499,14 +606,12 @@
             });
           }
 
-          // Enemy-to-enemy knockback chain bowling
           KK.Physics.resolveEnemyCollisions(enemies, CONFIG, this.effects, {
             onChain: (_attacker, victim) => {
               this.score.recordChain(victim, this.effects);
             },
           });
 
-          // Check environmental hazards (spikes & ember pits)
           this.hazards.resolveEnemyHazards(enemies, this.effects, {
             onHazardKill: (enemy, cause) => {
               if (!enemy.scored) {
@@ -518,14 +623,12 @@
           });
           this.hazards.resolveKnightHazards(this.knight, this.effects);
 
-          // Enemy melee weapon attacks vs knight (blockable with K/Shift!)
           KK.Physics.resolveEnemyAttacks(enemies, this.knight, CONFIG, this.effects, {
             onGuardBlock: (enemy) => {
               this.score.recordGuardBlock(enemy, this.effects);
             },
           });
 
-          // Enemy contact & knight shield block counter-push
           KK.Physics.resolveEnemyVsKnight(
             this.knight,
             enemies,
@@ -538,7 +641,6 @@
             }
           );
 
-          // Clean up defeated enemies & check level KO target completion
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
             if (e.dead) {
@@ -568,7 +670,6 @@
             }
           }
 
-          // Progressive Level 1 wave escalation: spawn Iron Brute mini-boss on Final Trial!
           if (
             timer.level === 1 &&
             tutorial.active &&
@@ -584,10 +685,11 @@
             );
           }
 
-          // Check Level Clear & Victory!
-          if (!this.knight.dead && levelKills >= levelTarget && this.state.phase === "playing") {
+          // Check Level Completed (Level 1) or Grand Victory (Level 2+)!
+          if (!this.knight.dead && levelKills >= levelTarget && fsm.is("playing")) {
             timer.pause();
-            this.state.phase = "level_clear";
+            const nextState = timer.level >= 2 ? "victory" : "level_completed";
+            fsm.transition(nextState);
             const secsLeft = Math.ceil(timer.remaining);
             lastTimeBonus = this.score.addPoints(
               secsLeft * (CONFIG.scoring.timeBonusPerSecond || 15),
@@ -597,7 +699,7 @@
               "#80f59b"
             );
             lastClearBonus = this.score.addPoints(
-              timer.level === 1 ? 250 : 150 + timer.level * 50,
+              timer.level === 1 ? 250 : 200 + timer.level * 100,
               this.effects,
               CONFIG.arena.left + CONFIG.arena.width * 0.5,
               CONFIG.arena.top + 122,
@@ -607,12 +709,11 @@
             if (KK.audio) KK.audio.playLevelClear();
           }
 
-          // Keep the arena lively while playing (progressive spawn interval)
           const desiredCount = Math.min(5, 2 + Math.floor((timer.level + 1) / 2));
           const spawnInterval = Math.max(0.75, 1.35 - (timer.level - 1) * 0.1);
           if (
             !this.knight.dead &&
-            this.state.phase === "playing" &&
+            fsm.is("playing") &&
             enemies.length < desiredCount
           ) {
             respawnTimer += dt;
@@ -624,9 +725,6 @@
             respawnTimer = 0;
           }
         }
-
-        const targetAlpha = this.state.phase === "title" ? 1 : 0;
-        this.state.titleAlpha += (targetAlpha - this.state.titleAlpha) * Math.min(1, dt * 4.5);
 
         this._syncHud();
         syncKeyIndicators(this.input, this.knight);
@@ -664,7 +762,9 @@
         }
 
         if (stateEl) {
-          if (this.knight.dead) {
+          if (fsm.is("paused")) {
+            stateEl.textContent = "Paused";
+          } else if (this.knight.dead) {
             stateEl.textContent = "Fallen";
           } else if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
             const prof = this.knight.getKnockbackProfile();
@@ -704,47 +804,45 @@
 
         ctx.restore();
 
-        // Screen-space impact edge flashes & combo counter badge
         if (this.effects.renderScreenFeedback) {
           this.effects.renderScreenFeedback(ctx, CONFIG);
         }
 
-        if (this.state.phase === "playing") {
+        if (fsm.is("playing")) {
           this.tutorial.render(ctx, this.hazards);
         }
 
-        if (this.state.phase === "level_clear") {
-          this._renderLevelClearOverlay(ctx);
-        } else if (this.state.phase === "time_up" || this.knight.dead) {
-          this._renderEndOverlay(ctx, this.state.phase === "time_up");
+        if (fsm.is("level_completed") || fsm.is("victory")) {
+          this._renderVictoryOverlay(ctx, fsm.is("victory"));
+        } else if (fsm.is("game_over")) {
+          this._renderGameOverOverlay(ctx, fsm.gameOverReason === "time_up");
         }
       },
-      _renderLevelClearOverlay(ctx) {
+      _renderVictoryOverlay(ctx, isGrandVictory) {
         const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
         const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
-        const isFirst = timer.level === 1;
         const s = this.score.stats;
 
         ctx.save();
         ctx.fillStyle = "rgba(10, 12, 20, 0.88)";
-        ctx.fillRect(cx - 220, cy - 94, 440, 190);
-        ctx.strokeStyle = "rgba(245, 209, 140, 0.88)";
+        ctx.fillRect(cx - 224, cy - 94, 448, 192);
+        ctx.strokeStyle = isGrandVictory ? "rgba(255, 224, 130, 0.95)" : "rgba(245, 209, 140, 0.88)";
         ctx.lineWidth = 2;
-        ctx.strokeRect(cx - 220, cy - 94, 440, 190);
+        ctx.strokeRect(cx - 224, cy - 94, 448, 192);
 
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = "#80f59b";
         ctx.fillText(
-          isFirst ? "TRIAL OF THE RAMPART COMPLETE" : `STAGE ${timer.level} CLEARED`,
+          isGrandVictory ? "CHAMPION OF THE RAMPART" : `LEVEL ${timer.level} COMPLETED`,
           cx,
           cy - 70
         );
 
         ctx.font = '700 30px "Palatino Linotype", Georgia, serif';
         ctx.fillStyle = "#f7d58b";
-        ctx.fillText(isFirst ? "VICTORY!" : `LEVEL ${timer.level} VICTORY!`, cx, cy - 42);
+        ctx.fillText(isGrandVictory ? "GRAND VICTORY!" : "LEVEL COMPLETE!", cx, cy - 42);
 
         ctx.font = '700 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = "#ffe38f";
@@ -767,13 +865,15 @@
 
         ctx.fillStyle = "#e0a344";
         ctx.fillText(
-          `SPACE / CLICK: LEVEL ${timer.level + 1}   ·   ESC: MAIN MENU`,
+          isGrandVictory
+            ? `SPACE / CLICK: ENDLESS LEVEL ${timer.level + 1}   ·   ESC: MENU`
+            : `SPACE / CLICK: LEVEL ${timer.level + 1}   ·   ESC: MENU`,
           cx,
           cy + 68
         );
         ctx.restore();
       },
-      _renderEndOverlay(ctx, isTimeUp) {
+      _renderGameOverOverlay(ctx, isTimeUp) {
         const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
         const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
         const s = this.score.stats;
@@ -787,20 +887,24 @@
 
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.font = '700 30px "Palatino Linotype", Georgia, serif';
-        ctx.fillStyle = isTimeUp ? "#ffb366" : "#ff9a85";
-        ctx.fillText(isTimeUp ? "TIME'S UP!" : "KNIGHT FALLEN", cx, cy - 54);
+        ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#ffb8a6";
+        ctx.fillText("GAME OVER", cx, cy - 72);
 
-        ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.font = '700 28px "Palatino Linotype", Georgia, serif';
+        ctx.fillStyle = isTimeUp ? "#ffb366" : "#ff9a85";
+        ctx.fillText(isTimeUp ? "TIME'S UP!" : "KNIGHT FALLEN", cx, cy - 48);
+
+        ctx.font = '700 17px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = "#ffe38f";
-        ctx.fillText(`FINAL SCORE: ${this.score.score}`, cx, cy - 20);
+        ctx.fillText(`FINAL SCORE: ${this.score.score}`, cx, cy - 16);
 
         ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = this.score.newBest ? "#80f59b" : "#b8bfd4";
         const bestLabel = this.score.newBest
           ? `NEW BEST! (${this.score.bestScore})`
           : `BEST: ${this.score.bestScore}`;
-        ctx.fillText(bestLabel, cx, cy + 2);
+        ctx.fillText(bestLabel, cx, cy + 4);
 
         ctx.fillStyle = "#efe5ce";
         ctx.fillText(
@@ -810,7 +914,7 @@
         );
 
         ctx.fillStyle = "#e0a344";
-        ctx.fillText("PRESS R OR CLICK TO PLAY AGAIN", cx, cy + 58);
+        ctx.fillText("PRESS R / CLICK: PLAY AGAIN   ·   ESC: MENU", cx, cy + 58);
         ctx.restore();
       },
     };
@@ -829,7 +933,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 21 · Enemy AI";
+      statusEl.textContent = "Phase 23 · Restart & Pause";
     }
 
     loop.start();

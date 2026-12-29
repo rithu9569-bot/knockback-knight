@@ -118,6 +118,21 @@
                 <span class="hud-label">Stance</span>
                 <span id="hud-state" class="hud-value">Idle</span>
               </div>
+
+              <div class="hud-actions" role="group" aria-label="Game controls">
+                <button id="btn-hud-pause" class="hud-btn" type="button" title="Pause / Resume (P)">
+                  <span aria-hidden="true">&#10074;&#10074;</span>
+                  <span class="hud-btn-label">Pause</span>
+                </button>
+                <button id="btn-hud-restart" class="hud-btn" type="button" title="Restart Game (R)">
+                  <span aria-hidden="true">&#8635;</span>
+                  <span class="hud-btn-label">Restart</span>
+                </button>
+                <button id="btn-hud-menu" class="hud-btn" type="button" title="Return to Main Menu (Esc)">
+                  <span aria-hidden="true">&#8962;</span>
+                  <span class="hud-btn-label">Menu</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -218,6 +233,42 @@
               </div>
             </div>
           </section>
+
+          <!-- Pause Menu Overlay -->
+          <section id="modal-pause" class="menu-overlay is-hidden" aria-label="Game Paused" hidden>
+            <div class="menu-card modal-card modal-card-narrow">
+              <div class="menu-crest-badge" aria-hidden="true">BATTLE PAUSED</div>
+              <h2 class="menu-title">Paused</h2>
+              <p class="menu-tagline">Catch your breath on the rampart, Knight.</p>
+              <div class="menu-actions">
+                <button id="btn-resume" class="menu-btn menu-btn-primary" type="button">
+                  Resume
+                </button>
+                <button id="btn-pause-restart-level" class="menu-btn" type="button">
+                  Restart Current Level
+                </button>
+                <button id="btn-pause-restart" class="menu-btn" type="button">
+                  Restart From Level 1
+                </button>
+                <button id="btn-pause-menu" class="menu-btn" type="button">
+                  Return to Main Menu
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- End-of-Level / Game Over Action Bar -->
+          <div id="end-actions" class="end-actions is-hidden" hidden>
+            <button id="btn-end-next" class="menu-btn menu-btn-primary" type="button">
+              Next Level
+            </button>
+            <button id="btn-end-restart" class="menu-btn" type="button">
+              Restart
+            </button>
+            <button id="btn-end-menu" class="menu-btn" type="button">
+              Return to Main Menu
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -257,6 +308,10 @@
       </span>
       <span class="footer-sep" aria-hidden="true">&diams;</span>
       <span class="footer-item">
+        <kbd id="key-pause">P</kbd> Pause
+      </span>
+      <span class="footer-sep" aria-hidden="true">&diams;</span>
+      <span class="footer-item">
         <kbd id="key-menu">Esc</kbd> Menu
       </span>
       <span class="footer-sep" aria-hidden="true">&diams;</span>
@@ -264,7 +319,7 @@
         <kbd id="key-reset">R</kbd> Reset
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 21 &middot; Enemy AI</span>
+      <span id="meta-status" class="footer-status">Phase 23 &middot; Restart &amp; Pause</span>
     </footer>
   </main>
 
@@ -276,6 +331,7 @@
   <script src="js/effects.js"></script>
   <script src="js/score.js"></script>
   <script src="js/timer.js"></script>
+  <script src="js/state.js"></script>
   <script src="js/tutorial.js"></script>
   <script src="js/collision.js"></script>
   <script src="js/physics.js"></script>
