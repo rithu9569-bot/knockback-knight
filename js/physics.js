@@ -129,7 +129,8 @@
       // Gravity
       body.vy = Math.min(phys.maxFallSpeed, body.vy + phys.gravity * dt);
 
-      // Integrate position
+      // Integrate position (remember prevY for swept one-way platform collision)
+      const prevY = body.y;
       body.x += body.vx * dt;
       body.y += body.vy * dt;
 
@@ -202,16 +203,47 @@
         if (body.vy < 0) body.vy = 0;
       }
 
-      // Floor collision & realistic capped tumble bounce (skip solid floor inside open chasm pits!)
+      // Elevated one-way stone platform landing check (swept, zero tunneling)
       const wasGrounded = body.grounded;
+      const platforms = config.platforms || [];
+      let landedPlatform = null;
+      if (KK.Collision && platforms.length > 0 && body.vy >= 0 && !body.ignorePlatforms) {
+        landedPlatform = KK.Collision.resolveOneWayPlatforms(body, prevY, platforms, {
+          footMargin: 6,
+        });
+      }
+
+      // Floor collision & realistic capped tumble bounce (skip solid floor inside open chasm pits!)
       const hazards = callbacks && callbacks.hazards;
       const overPit = hazards && typeof hazards.isOverPit === "function"
         ? hazards.isOverPit(body.x)
         : false;
 
-      if (overPit && body.y >= arena.groundY) {
+      if (landedPlatform) {
+        body.currentPlatform = landedPlatform;
+        const maxBounces = phys.maxFloorBounces || 2;
+        const bounceCount = body.floorBounces || 0;
+        if (!wasGrounded && body.vy > 260 && inKnockback && bounceCount < maxBounces) {
+          body.vy = -body.vy * (phys.floorBounceRestitution || 0.3);
+          body.vx *= phys.floorBounceFriction || 0.82;
+          body.floorBounces = bounceCount + 1;
+          body.grounded = false;
+          body.scaleX = 1.22;
+          body.scaleY = 0.8;
+        } else {
+          if (!wasGrounded && body.vy > 160) {
+            body.scaleX = 1.16;
+            body.scaleY = 0.85;
+          }
+          body.vy = 0;
+          body.grounded = true;
+          body.floorBounces = 0;
+        }
+      } else if (overPit && body.y >= arena.groundY) {
         body.grounded = false;
+        body.currentPlatform = null;
       } else if (body.y >= arena.groundY && !overPit) {
+        body.currentPlatform = null;
         body.y = arena.groundY;
         const maxBounces = phys.maxFloorBounces || 2;
         const bounceCount = body.floorBounces || 0;

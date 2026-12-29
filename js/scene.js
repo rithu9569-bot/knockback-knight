@@ -213,6 +213,7 @@
       this._drawMountainsAndCitadel(ctx, time);
       this._drawMistBand(ctx, time);
       this._drawRearParapet(ctx);
+      this._drawPlatforms(ctx);
 
       // Optional arena-sky title crest during title/ready phase
       if (showTitleCrest && titleAlpha > 0.01) {
@@ -438,6 +439,59 @@
         ctx.lineTo(x - 11, arena.groundY);
         ctx.closePath();
         ctx.fill();
+      }
+    }
+
+    _drawPlatforms(ctx) {
+      const platforms = this.config.platforms || [];
+      const { colors } = this.config;
+
+      for (let i = 0; i < platforms.length; i++) {
+        const p = platforms[i];
+
+        // Subtle wrought-iron suspension chains rising from platform brackets
+        ctx.strokeStyle = "rgba(44, 50, 72, 0.72)";
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(p.x + 16, p.y);
+        ctx.lineTo(p.x + 16, 68);
+        ctx.moveTo(p.x + p.width - 16, p.y);
+        ctx.lineTo(p.x + p.width - 16, 68);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Soft drop shadow beneath stone terrace
+        ctx.fillStyle = "rgba(8, 10, 18, 0.36)";
+        ctx.fillRect(p.x + 4, p.y + p.height, p.width - 8, 6);
+
+        // Carved stone slab body
+        ctx.fillStyle = colors.stoneDark;
+        ctx.fillRect(p.x, p.y, p.width, p.height);
+
+        const segW = Math.floor(p.width / 4);
+        for (let s = 0; s < 4; s++) {
+          const sx = p.x + s * segW;
+          const sw = s === 3 ? p.width - s * segW : segW;
+          ctx.fillStyle = s % 2 === 0 ? "#323952" : "#2c3248";
+          ctx.fillRect(sx + 1, p.y + 1, sw - 2, p.height - 2);
+        }
+
+        // Bottom carved corbel brackets
+        ctx.fillStyle = "#202536";
+        ctx.fillRect(p.x + 10, p.y + p.height - 1, 14, 6);
+        ctx.fillRect(p.x + p.width - 24, p.y + p.height - 1, 14, 6);
+
+        // Gold & moonlit top collision rail (exact one-way surface line)
+        ctx.fillStyle = colors.stoneHighlight;
+        ctx.fillRect(p.x, p.y, p.width, 3);
+        ctx.fillStyle = "rgba(245, 209, 140, 0.45)";
+        ctx.fillRect(p.x + 2, p.y, p.width - 4, 1.5);
+
+        // End iron bolt caps
+        ctx.fillStyle = colors.goldDeep;
+        ctx.fillRect(p.x + 2, p.y + 6, 4, 6);
+        ctx.fillRect(p.x + p.width - 6, p.y + 6, 4, 6);
       }
     }
 

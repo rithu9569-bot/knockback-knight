@@ -92,6 +92,10 @@
       this.invulnTimer = 0;
       this.hurtFlashTimer = 0;
       this.dead = false;
+
+      // Elevated platform tracking
+      this.currentPlatform = null;
+      this.dropThroughTimer = 0;
     }
 
     takeDamage(amount, dirX) {
@@ -138,6 +142,8 @@
       this.invulnTimer = 0;
       this.hurtFlashTimer = 0;
       this.dead = false;
+      this.currentPlatform = null;
+      this.dropThroughTimer = 0;
       this.particles.length = 0;
       this.capeLagX = 0;
       this.capeLagY = 0;
@@ -388,6 +394,9 @@
       if (this.hurtFlashTimer > 0) {
         this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - dt);
       }
+      if (this.dropThroughTimer > 0) {
+        this.dropThroughTimer = Math.max(0, this.dropThroughTimer - dt);
+      }
 
       // Start controlled knockback attack (Guard + J = instant Shield Bash!)
       const isAttacking = this.attackPhase !== "none";
@@ -565,7 +574,8 @@
         : this.spec.maxFallSpeed;
       this.vy = Math.min(maxFall, this.vy + gravity * dt);
 
-      // Integrate position
+      // Integrate position (save prevY for swept one-way platform landing)
+      const prevY = this.y;
       this.x += this.vx * dt;
       this.y += this.vy * dt;
 
@@ -585,14 +595,58 @@
         if (this.vy < 0) this.vy = 0;
       }
 
+      // Allow holding S/Down on an elevated platform (when not charging) to drop through cleanly
+      if (
+        this.grounded &&
+        this.currentPlatform &&
+        fastFallHeld &&
+        this.attackPhase === "none"
+      ) {
+        this.dropThroughTimer = 0.22;
+        this.currentPlatform = null;
+        this.grounded = false;
+        this.y += 4;
+      }
+
+      // Swept one-way stone platform landing check
+      const platforms = this.config.platforms || [];
+      let landedPlatform = null;
+      if (
+        KK.Collision &&
+        platforms.length > 0 &&
+        this.dropThroughTimer <= 0 &&
+        this.vy >= 0
+      ) {
+        landedPlatform = KK.Collision.resolveOneWayPlatforms(
+          this,
+          prevY,
+          platforms,
+          { footMargin: 6 }
+        );
+      }
+
       // Ground collision (skip solid deck when stepping squarely over an open chasm pit!)
       const overPit =
         hazards && typeof hazards.isOverPit === "function"
           ? hazards.isOverPit(this.x)
           : false;
-      if (overPit && this.y >= this.arena.groundY) {
+      if (landedPlatform) {
+        this.currentPlatform = landedPlatform;
+        if (!wasGrounded && this.vy > 140) {
+          this.landTimer = 0.12;
+          const hardLand = this.fastFalling || this.vy > 580;
+          this.scaleX = hardLand ? 1.24 : 1.18;
+          this.scaleY = hardLand ? 0.79 : 0.84;
+          this._spawnDust(this.x, this.y, hardLand ? 10 : 7, hardLand ? 125 : 95);
+        }
+        this.vy = 0;
+        this.grounded = true;
+        this.fastFalling = false;
+      } else if (overPit && this.y >= this.arena.groundY) {
         this.grounded = false;
+        this.currentPlatform = null;
       } else if (this.y >= this.arena.groundY && !overPit) {
+        this.currentPlatform = null;
         this.y = this.arena.groundY;
         if (!wasGrounded && this.vy > 140) {
           this.landTimer = 0.12;

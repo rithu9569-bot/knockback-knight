@@ -48,6 +48,13 @@
       knightSpikeDamage: 12,
     }),
 
+    // Elevated one-way stone battlement platforms (easily reachable by jumping).
+    platforms: Object.freeze([
+      Object.freeze({ id: "plat-left", x: 188, y: 352, width: 136, height: 18 }),
+      Object.freeze({ id: "plat-right", x: 636, y: 352, width: 136, height: 18 }),
+      Object.freeze({ id: "plat-center", x: 408, y: 266, width: 144, height: 18 }),
+    ]),
+
     // Playable knight physics, hitbox, and animation timing constants.
     knight: Object.freeze({
       width: 38,

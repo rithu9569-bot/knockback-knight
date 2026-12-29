@@ -106,6 +106,7 @@
       this.deathDuration = 0.28;
 
       this.grounded = y >= this.arena.groundY;
+      this.currentPlatform = null;
       this.knockbackTimer = 0;
       this.wallSlamCooldown = 0;
       this.floorBounces = 0;
@@ -387,14 +388,15 @@
         ? Math.max(0, 1 - this.deathTimer / this.deathDuration)
         : 1;
 
-      // Ground contact shadow
-      const heightAbove = Math.max(0, this.arena.groundY - this.y);
+      // Ground contact shadow (casts onto current platform or arena floor beneath)
+      const shadowY = this.currentPlatform ? this.currentPlatform.y : this.arena.groundY;
+      const heightAbove = Math.max(0, shadowY - this.y);
       const shadowScale = Math.max(0.32, Math.min(1, 1 - heightAbove / 240));
       ctx.fillStyle = `rgba(8, 10, 18, ${(0.42 * shadowScale * fadeAlpha).toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(
         this.x,
-        this.arena.groundY + 1,
+        shadowY + 1,
         this.width * 0.56 * shadowScale,
         5 * shadowScale,
         0,

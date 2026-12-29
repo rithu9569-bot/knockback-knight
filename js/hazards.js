@@ -89,15 +89,20 @@
      */
     getSpikeOverlap(hitbox) {
       const groundY = this.arena.groundY;
+      const overlapFn =
+        (KK.Collision && KK.Collision.aabbOverlap) ||
+        (KK.Physics && KK.Physics.rectsOverlap);
       for (let i = 0; i < this.spikes.length; i++) {
         const sp = this.spikes[i];
-        const spBox = {
-          x: sp.x + 5,
-          y: groundY - sp.height + 2,
-          width: sp.width - 10,
-          height: sp.height,
-        };
-        if (KK.Physics && KK.Physics.rectsOverlap(hitbox, spBox)) {
+        const spBox = KK.Collision
+          ? KK.Collision.getSpikeBox(sp, groundY)
+          : {
+              x: sp.x + 5,
+              y: groundY - sp.height + 2,
+              width: sp.width - 10,
+              height: sp.height,
+            };
+        if (overlapFn && overlapFn(hitbox, spBox)) {
           return sp;
         }
       }

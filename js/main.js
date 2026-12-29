@@ -21,6 +21,7 @@
       guard: document.getElementById("key-guard"),
       spawn: document.getElementById("key-spawn"),
       reset: document.getElementById("key-reset"),
+      hitbox: document.getElementById("key-hitbox"),
     };
 
     const gameCanvas = new KK.GameCanvas(canvasEl, CONFIG);
@@ -111,6 +112,7 @@
       if (keyEls.guard) keyEls.guard.classList.toggle("is-active", activeInput.isGuardDown());
       if (keyEls.spawn) keyEls.spawn.classList.toggle("is-active", activeInput.isDown("KeyE"));
       if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
+      if (keyEls.hitbox) keyEls.hitbox.classList.toggle("is-active", game.debugColliders);
     }
 
     const game = {
@@ -123,6 +125,7 @@
       knight,
       effects,
       stats,
+      debugColliders: false,
       get enemies() {
         return enemies;
       },
@@ -142,6 +145,9 @@
         }
         if (this.input.wasPressed("KeyE")) {
           spawnRandomEnemy();
+        }
+        if (this.input.wasPressed("KeyH")) {
+          this.debugColliders = !this.debugColliders;
         }
 
         // Freeze entity simulation briefly during hitstop for punchy impact feel
@@ -285,6 +291,10 @@
         this.knight.render(ctx, enemies);
         this.effects.render(ctx);
 
+        if (this.debugColliders && KK.Collision) {
+          KK.Collision.renderDebugOverlay(ctx, this);
+        }
+
         if (this.knight.dead) {
           const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
           const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
@@ -320,7 +330,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 9 · Hazard System";
+      statusEl.textContent = "Phase 10 · Collision Detection";
     }
 
     loop.start();
