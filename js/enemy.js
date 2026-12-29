@@ -18,6 +18,7 @@
       attackActive: 0.14,
       attackRecovery: 0.34,
       attackCooldown: 1.15,
+      sightRange: 270,
       hopCooldown: 2.3,
       bodyColor: "#537544",
       bodyDark: "#314828",
@@ -41,6 +42,7 @@
       attackActive: 0.15,
       attackRecovery: 0.4,
       attackCooldown: 1.35,
+      sightRange: 300,
       hopCooldown: 0,
       bodyColor: "#d9d2bf",
       bodyDark: "#8c8472",
@@ -64,6 +66,7 @@
       attackActive: 0.17,
       attackRecovery: 0.52,
       attackCooldown: 1.75,
+      sightRange: 340,
       hopCooldown: 0,
       bodyColor: "#495368",
       bodyDark: "#242936",
@@ -118,8 +121,12 @@
       this.tumbleAngle = 0;
       this.tumbleSpin = 0;
 
-      // Animation state: "idle" | "patrol" | "chase" | "windup" | "attack" | "recover" | "hurt" | "death"
+      // Animation & AI state: "idle" | "patrol" | "chase" | "evade" | "windup" | "attack" | "recover" | "hurt" | "death"
       this.state = "patrol";
+      this.detectedPlayer = false;
+      this.alertTimer = 0;
+      this.patrolPauseTimer = 0;
+      this.evadeCooldown = 0;
       this.spawnTimer = 0.24;
       this.patrolDir = Math.random() > 0.5 ? 1 : -1;
       this.patrolTimer = 1.2 + Math.random() * 1.4;
@@ -208,6 +215,12 @@
 
       if (this.attackCooldown > 0) {
         this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+      }
+      if (this.alertTimer > 0) {
+        this.alertTimer = Math.max(0, this.alertTimer - dt);
+      }
+      if (this.evadeCooldown > 0) {
+        this.evadeCooldown = Math.max(0, this.evadeCooldown - dt);
       }
 
       // Death tumble-fade sequence before shatter removal
@@ -312,14 +325,84 @@
         return;
       }
 
-      // If knight exists and is alive, chase & strike; otherwise patrol calmly
+      // Player detection check (sight range + vertical reach)
+      let canSeePlayer = false;
       if (knight && !knight.dead) {
         const dx = knight.x - this.x;
+        const dy = Math.abs(knight.y - this.y);
         const dist = Math.abs(dx);
-        this.facing = dx >= 0 ? 1 : -1;
+        const detectDist = this.detectedPlayer ? s.sightRange * 1.45 : s.sightRange;
+        if (dist <= detectDist && dy <= 210) {
+          canSeePlayer = true;
+          if (!this.detectedPlayer) {
+            this.detectedPlayer = true;
+            this.alertTimer = 0.55;
+            if (effects) {
+              effects.spawnPopup(this.x, this.y - this.height - 24, "!", {
+                color: "#ffe38f",
+                size: 13,
+                maxLife: 0.45,
+              });
+            }
+          }
+        } else {
+          this.detectedPlayer = false;
+        }
+      } else {
+        this.detectedPlayer = false;
+      }
+
+      // If player is detected, react to player's actions, chase, and strike
+      if (canSeePlayer) {
+        const dx = knight.x - this.x;
+        const dy = knight.y - this.y;
+        const dist = Math.abs(dx);
+        const dirToPlayer = dx >= 0 ? 1 : -1;
+        this.facing = dirToPlayer;
+
+        // Response 1: React when the knight is charging a knockback swing nearby!
+        const knightCharging =
+          knight.attackPhase === "charge" &&
+          knight.chargeTime > 0.14 &&
+          dist < 135 &&
+          knight.facing !== dirToPlayer;
+
+        if (knightCharging && this.type === "goblin" && this.grounded && this.evadeCooldown <= 0) {
+          // Nimble Goblin backsteps / hops away to bait charged swings
+          this.state = "evade";
+          const retreatDir = -dirToPlayer;
+          const unsafeBack =
+            hazards &&
+            (hazards.isNearPitEdge(this.x, retreatDir, 28) ||
+              this._isArmedSpikeAhead(hazards, retreatDir, 24));
+          if (!unsafeBack) {
+            this.vx = retreatDir * s.moveSpeed * 1.35;
+            this.vy = -245;
+            this.grounded = false;
+            this.evadeCooldown = 1.4;
+            this.walkCycle += dt * 10;
+            return;
+          }
+        }
+
+        if (knightCharging && this.type === "skeleton" && dist < 110 && dist > 64) {
+          // Disciplined Skeleton holds spacing rather than walking blindly into a charged blade
+          this.state = "idle";
+          this.vx += (0 - this.vx) * Math.min(1, dt * 10);
+          return;
+        }
+
+        // Response 2: Jump up toward elevated platforms when knight is above
+        if (dy < -55 && dist < 140 && this.grounded && this.type !== "brute" && this.evadeCooldown <= 0) {
+          this.vy = -490;
+          this.grounded = false;
+          this.evadeCooldown = 1.35;
+          this.scaleX = 0.88;
+          this.scaleY = 1.14;
+        }
 
         const engageRange = s.attackRange + 14;
-        if (dist <= engageRange && this.grounded && this.attackCooldown <= 0) {
+        if (dist <= engageRange && Math.abs(dy) < 54 && this.grounded && this.attackCooldown <= 0) {
           this.state = "windup";
           this.attackTimer = 0;
           this.vx *= 0.25;
@@ -328,12 +411,13 @@
 
         if (dist > engageRange - 8) {
           this.state = "chase";
-          // Avoid casually walking off an open chasm pit unless knocked in!
-          if (
+          // Avoid casually walking off an open chasm pit or onto armed spikes unless knocked in!
+          const hazardAhead =
             this.grounded &&
             hazards &&
-            hazards.isNearPitEdge(this.x, this.facing, 26)
-          ) {
+            (hazards.isNearPitEdge(this.x, this.facing, 26) ||
+              this._isArmedSpikeAhead(hazards, this.facing, 22));
+          if (hazardAhead) {
             this.vx += (0 - this.vx) * Math.min(1, dt * 10);
             this.state = "idle";
           } else {
@@ -359,29 +443,55 @@
           this.walkCycle += dt * 1.8;
         }
       } else {
-        // Patrol back and forth inside the arena bounds
+        // Patrol back and forth inside safe arena bounds with brief idle pauses
+        if (this.patrolPauseTimer > 0) {
+          this.patrolPauseTimer -= dt;
+          this.state = "idle";
+          this.vx += (0 - this.vx) * Math.min(1, dt * 8);
+          return;
+        }
+
         this.state = "patrol";
         this.patrolTimer -= dt;
         const margin = 52;
         if (this.x < this.arena.left + margin) {
           this.patrolDir = 1;
+          this.patrolPauseTimer = 0.45;
         } else if (this.x > this.arena.right - margin) {
           this.patrolDir = -1;
+          this.patrolPauseTimer = 0.45;
         } else if (
           hazards &&
-          hazards.isNearPitEdge(this.x, this.patrolDir, 28)
+          (hazards.isNearPitEdge(this.x, this.patrolDir, 28) ||
+            this._isArmedSpikeAhead(hazards, this.patrolDir, 24))
         ) {
           this.patrolDir *= -1;
           this.patrolTimer = 1.4;
+          this.patrolPauseTimer = 0.4;
         } else if (this.patrolTimer <= 0) {
           this.patrolDir *= -1;
           this.patrolTimer = 1.6 + Math.random() * 1.8;
+          this.patrolPauseTimer = 0.5;
         }
         this.facing = this.patrolDir;
         const targetVx = this.patrolDir * s.patrolSpeed;
         this.vx += (targetVx - this.vx) * Math.min(1, dt * 5);
         this.walkCycle += dt * (s.patrolSpeed * 0.12);
       }
+    }
+
+    _isArmedSpikeAhead(hazards, dir, lookAhead) {
+      if (!hazards || !hazards.spikes) return false;
+      const probeX = this.x + dir * lookAhead;
+      for (let i = 0; i < hazards.spikes.length; i++) {
+        const sp = hazards.spikes[i];
+        const st = hazards.getSpikeState ? hazards.getSpikeState(sp) : { active: true };
+        if (!st.active) continue;
+        if (probeX > sp.x - 2 && probeX < sp.x + sp.width + 2) {
+          return true;
+        }
+      }
+      return false;
     }
 
     render(ctx) {

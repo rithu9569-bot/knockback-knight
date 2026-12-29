@@ -829,7 +829,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 20 · Competing Hazards";
+      statusEl.textContent = "Phase 21 · Enemy AI";
     }
 
     loop.start();

@@ -112,6 +112,7 @@
           !inKnockback &&
           (body.state === "patrol" ||
             body.state === "chase" ||
+            body.state === "evade" ||
             body.state === "attack");
         if (!aiDriving) {
           const friction = inKnockback ? phys.hitstunFriction : phys.normalFriction;
