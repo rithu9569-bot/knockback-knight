@@ -206,6 +206,12 @@
       this._tone("triangle", 260, 88, 0.22, 0.26);
       this._noiseBurst(0.2, 1400, 260, 0.24, "bandpass", 1.0);
     }
+
+    playDefeat() {
+      this._tone("sawtooth", 210, 58, 0.48, 0.34);
+      this._tone("triangle", 145, 42, 0.6, 0.3);
+      this._noiseBurst(0.45, 650, 90, 0.32, "lowpass", 0.8);
+    }
   }
 
   KK.audio = new SoundEngine();

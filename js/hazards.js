@@ -138,6 +138,7 @@
         if (enemy.y >= groundY + this.spec.pitKillDepth) {
           const pit = this.getPitAt(enemy.x, 0) || this.pits[0];
           enemy.hp = 0;
+          enemy.defeatCause = "pit";
           enemy.dying = true;
           enemy.deathTimer = enemy.deathDuration;
           enemy.dead = true;
@@ -183,6 +184,7 @@
         const sp = this.getSpikeOverlap(enemy.getBodyHitbox());
         if (sp && (enemy.knockbackTimer > 0 || Math.abs(enemy.vx) > 150)) {
           enemy.hp = 0;
+          enemy.defeatCause = "spikes";
           enemy.hitFlashTimer = 0.2;
           enemy.dying = true;
           enemy.deathTimer = 0;

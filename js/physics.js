@@ -313,7 +313,7 @@
 
           const isCharged = hitbox.isCharged;
           const isBash = hitbox.mode === "bash";
-          enemy.takeDamage(hitbox.damage);
+          enemy.takeDamage(hitbox.damage, isBash ? "bash" : "sword");
 
           const contactX = enemy.x - dirX * (enemy.width * 0.35);
           const contactY = enemy.y - enemy.height * 0.55;
@@ -456,7 +456,7 @@
                 massRatio < 0.85
                   ? -dir * Math.abs(a.vx) * 0.28
                   : a.vx * clamp(0.32 + massRatio * 0.25, 0.35, 0.72);
-              b.takeDamage(phys.chainDamage);
+              b.takeDamage(phys.chainDamage, "chain");
               this._triggerChainFx((a.x + b.x) * 0.5, b.y - b.height * 0.55, dir, effects);
               if (callbacks && callbacks.onChain) callbacks.onChain(a, b);
             } else if (bFlying && !aFlying && Math.sign(b.vx) === -dir) {
@@ -467,7 +467,7 @@
                 massRatio < 0.85
                   ? dir * Math.abs(b.vx) * 0.28
                   : b.vx * clamp(0.32 + massRatio * 0.25, 0.35, 0.72);
-              a.takeDamage(phys.chainDamage);
+              a.takeDamage(phys.chainDamage, "chain");
               this._triggerChainFx((a.x + b.x) * 0.5, a.y - a.height * 0.55, -dir, effects);
               if (callbacks && callbacks.onChain) callbacks.onChain(b, a);
             }

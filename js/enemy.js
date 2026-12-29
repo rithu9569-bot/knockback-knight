@@ -102,6 +102,8 @@
       this.displayHp = spec.maxHp; // smoothed trailing drain bar
       this.dead = false;
       this.dying = false;
+      this.defeatCause = null;
+      this.scored = false;
       this.deathTimer = 0;
       this.deathDuration = 0.28;
 
@@ -166,7 +168,7 @@
       };
     }
 
-    takeDamage(amount) {
+    takeDamage(amount, cause) {
       if (this.dead || this.dying) return;
       this.hp = Math.max(0, this.hp - amount);
       this.hitFlashTimer = Math.max(this.hitFlashTimer, 0.14);
@@ -179,6 +181,7 @@
 
       if (this.hp <= 0) {
         this.dying = true;
+        this.defeatCause = cause || this.defeatCause || "sword";
         this.deathTimer = 0;
         this.state = "death";
         this.tumbleSpin = this.vx !== 0 ? Math.sign(this.vx) * 11 : -this.facing * 9;
@@ -250,7 +253,7 @@
       KK.Physics.stepBody(this, dt, this.config, effects, {
         hazards,
         onWallSlam: (body, slamDamage, impactSpeed) => {
-          body.takeDamage(slamDamage);
+          body.takeDamage(slamDamage, "wall");
           if (callbacks && callbacks.onWallSlam) {
             callbacks.onWallSlam(body, slamDamage, impactSpeed);
           }

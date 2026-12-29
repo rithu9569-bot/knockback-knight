@@ -82,16 +82,24 @@
         <!-- Overlay container reserved for HUD, menus, and status plaques -->
         <div id="ui-layer" class="ui-layer" aria-hidden="true">
           <div class="hud-top">
-            <div class="hud-plaque hud-hp-plaque">
+            <div id="hud-hp-plaque" class="hud-plaque hud-hp-plaque">
               <span class="hud-label">HP</span>
               <span class="hud-hp-bar" aria-hidden="true">
+                <span id="hud-hp-drain" class="hud-hp-drain" style="width: 100%"></span>
                 <span id="hud-hp-fill" class="hud-hp-fill" style="width: 100%"></span>
               </span>
-              <span id="hud-hp-text" class="hud-value">100</span>
+              <span id="hud-hp-text" class="hud-value">100/100</span>
+            </div>
+            <div id="hud-score-plaque" class="hud-plaque hud-score-plaque">
+              <span class="hud-label">Score</span>
+              <span id="hud-score" class="hud-value">0</span>
+              <span class="hud-sep" aria-hidden="true">&middot;</span>
+              <span class="hud-label">Best</span>
+              <span id="hud-best" class="hud-value">0</span>
             </div>
             <div class="hud-plaque hud-plaque-center">
               <span class="hud-dot" aria-hidden="true"></span>
-              <span id="hud-phase" class="hud-value">Knight Ready</span>
+              <span id="hud-phase" class="hud-value">Push Enemies into Hazards!</span>
             </div>
             <div class="hud-plaque hud-plaque-right">
               <span class="hud-label">State</span>
@@ -140,7 +148,7 @@
         <kbd id="key-reset">R</kbd> Reset
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 11 &middot; Combat Feedback</span>
+      <span id="meta-status" class="footer-status">Phase 13 &middot; Health &amp; Score</span>
     </footer>
   </main>
 
@@ -150,6 +158,7 @@
   <script src="js/input.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/effects.js"></script>
+  <script src="js/score.js"></script>
   <script src="js/collision.js"></script>
   <script src="js/physics.js"></script>
   <script src="js/hazards.js"></script>

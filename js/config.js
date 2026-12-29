@@ -135,6 +135,29 @@
       guardCounterKnockback: 360,
     }),
 
+    // Scoring rules (Phase 13): rewards knocking enemies into hazards & combos.
+    scoring: Object.freeze({
+      enemyBase: Object.freeze({
+        goblin: 100,
+        skeleton: 150,
+        brute: 250,
+      }),
+      hazardBonus: Object.freeze({
+        spikes: 250,
+        pit: 300,
+      }),
+      wallSlamHit: 50,
+      wallSlamKO: 120,
+      chainHit: 75,
+      chainKO: 150,
+      guardBlock: 20,
+      sweetSpotHit: 25,
+      comboStep: 0.25,
+      maxComboMultiplier: 3.0,
+      rallyHealEveryHazardKills: 5,
+      rallyHealAmount: 10,
+    }),
+
     // Fixed simulation step for deterministic physics (60 Hz).
     fixedStep: 1 / 60,
     maxFrameDelta: 0.1,

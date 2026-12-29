@@ -89,9 +89,11 @@
       // Health & damage feedback
       this.maxHp = this.spec.maxHp || 100;
       this.hp = this.maxHp;
+      this.displayHp = this.maxHp;
       this.invulnTimer = 0;
       this.hurtFlashTimer = 0;
       this.dead = false;
+      this.deathTimer = 0;
 
       // Elevated platform tracking
       this.currentPlatform = null;
@@ -110,8 +112,20 @@
       this.scaleY = 1.18;
       if (this.hp <= 0) {
         this.dead = true;
+        this.deathTimer = 0;
+        this.attackPhase = "none";
+        this.guarding = false;
+        this.chargeRatio = 0;
+        this.pointerAttackHeld = false;
       }
       return true;
+    }
+
+    heal(amount) {
+      if (this.dead || amount <= 0) return 0;
+      const prev = this.hp;
+      this.hp = Math.min(this.maxHp, this.hp + amount);
+      return this.hp - prev;
     }
 
     reset(x, y) {
@@ -139,9 +153,11 @@
       this.guarding = false;
       this.fastFalling = false;
       this.hp = this.maxHp;
+      this.displayHp = this.maxHp;
       this.invulnTimer = 0;
       this.hurtFlashTimer = 0;
       this.dead = false;
+      this.deathTimer = 0;
       this.currentPlatform = null;
       this.dropThroughTimer = 0;
       this.particles.length = 0;
@@ -313,6 +329,7 @@
 
     update(dt, input, hazards) {
       this.animTime += dt;
+      this.displayHp += (this.hp - this.displayHp) * Math.min(1, dt * 6);
 
       // Read keyboard movement controls (SOCD last-direction-wins horizontal axis)
       const moveDir =
@@ -821,9 +838,15 @@
       }
       ctx.scale(this.facing * this.scaleX, this.scaleY);
 
-      // Subtle lean around feet/hips
-      ctx.translate(0, pose.bodyBob);
-      ctx.rotate(pose.bodyLean);
+      // Subtle lean around feet/hips (or collapse on defeat)
+      if (this.dead) {
+        const collapse = clamp(this.deathTimer * 3.5, 0, 1);
+        ctx.translate(0, 16 * collapse);
+        ctx.rotate(-1.35 * collapse);
+      } else {
+        ctx.translate(0, pose.bodyBob);
+        ctx.rotate(pose.bodyLean);
+      }
 
       // 1. Flowing crimson cape (behind body)
       this._drawCape(ctx, pose);

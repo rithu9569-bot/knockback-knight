@@ -9,8 +9,13 @@
     const statusEl = document.getElementById("meta-status");
     const phaseEl = document.getElementById("hud-phase");
     const stateEl = document.getElementById("hud-state");
+    const hpPlaqueEl = document.getElementById("hud-hp-plaque");
     const hpFillEl = document.getElementById("hud-hp-fill");
+    const hpDrainEl = document.getElementById("hud-hp-drain");
     const hpTextEl = document.getElementById("hud-hp-text");
+    const scorePlaqueEl = document.getElementById("hud-score-plaque");
+    const scoreEl = document.getElementById("hud-score");
+    const bestEl = document.getElementById("hud-best");
 
     const keyEls = {
       left: document.getElementById("key-left"),
@@ -20,9 +25,9 @@
       attack: document.getElementById("key-attack"),
       guard: document.getElementById("key-guard"),
       spawn: document.getElementById("key-spawn"),
-      reset: document.getElementById("key-reset"),
       hitbox: document.getElementById("key-hitbox"),
       mute: document.getElementById("key-mute"),
+      reset: document.getElementById("key-reset"),
     };
 
     const gameCanvas = new KK.GameCanvas(canvasEl, CONFIG);
@@ -30,6 +35,7 @@
     const effects = new KK.EffectsManager();
     const scene = new KK.ArenaScene(CONFIG);
     const hazards = new KK.HazardSystem(CONFIG);
+    const score = new KK.ScoreManager(CONFIG);
 
     // Spawn the Knight safely on the wide central moonlit deck.
     const spawnX = 450;
@@ -37,12 +43,7 @@
 
     let enemies = [];
     let respawnTimer = 0;
-    const stats = {
-      hits: 0,
-      wallSlams: 0,
-      hazardKills: 0,
-      defeated: 0,
-    };
+    let defeatHandled = false;
 
     function spawnInitialEnemies() {
       // Positioned cleanly on solid stone deck, right beside spike beds & pits
@@ -75,10 +76,8 @@
     function resetArena() {
       knight.reset(spawnX, CONFIG.arena.groundY);
       effects.reset();
-      stats.hits = 0;
-      stats.wallSlams = 0;
-      stats.hazardKills = 0;
-      stats.defeated = 0;
+      score.reset();
+      defeatHandled = false;
       spawnInitialEnemies();
     }
 
@@ -91,9 +90,13 @@
     window.addEventListener("keydown", unlockAudio, { once: true });
     canvasEl.addEventListener("pointerdown", unlockAudio, { once: true });
 
-    // Pointer support: hold to charge knockback, release to slash!
+    // Pointer support: click to restart when fallen, or hold-to-charge knockback
     canvasEl.addEventListener("pointerdown", (event) => {
       if (event.button === 0) {
+        if (knight.dead && knight.deathTimer > 0.45) {
+          resetArena();
+          return;
+        }
         const pt = gameCanvas.toLogicalPoint(event.clientX, event.clientY);
         if (Math.abs(pt.x - knight.x) > 8) {
           knight.facing = pt.x >= knight.x ? 1 : -1;
@@ -119,9 +122,9 @@
       }
       if (keyEls.guard) keyEls.guard.classList.toggle("is-active", activeInput.isGuardDown());
       if (keyEls.spawn) keyEls.spawn.classList.toggle("is-active", activeInput.isDown("KeyE"));
-      if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
       if (keyEls.hitbox) keyEls.hitbox.classList.toggle("is-active", game.debugColliders);
       if (keyEls.mute && KK.audio) keyEls.mute.classList.toggle("is-active", KK.audio.muted);
+      if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
     }
 
     const game = {
@@ -133,7 +136,10 @@
       hazards,
       knight,
       effects,
-      stats,
+      score,
+      get stats() {
+        return score.stats;
+      },
       debugColliders: false,
       get enemies() {
         return enemies;
@@ -148,11 +154,12 @@
         this.scene.update(dt, elapsed);
         this.hazards.update(dt);
         this.effects.update(dt);
+        this.score.update(dt);
 
         if (this.input.wasPressed("KeyR")) {
           resetArena();
         }
-        if (this.input.wasPressed("KeyE")) {
+        if (this.input.wasPressed("KeyE") && !this.knight.dead) {
           spawnRandomEnemy();
         }
         if (this.input.wasPressed("KeyH")) {
@@ -175,50 +182,94 @@
               CONFIG,
               this.effects,
               {
-                onHit: () => {
-                  stats.hits += 1;
+                onHit: (enemy, _hitbox, isSweetSpot) => {
+                  this.score.recordHit(enemy, isSweetSpot, this.effects);
                 },
               }
             );
+          } else {
+            this.knight.deathTimer += dt;
+            this.knight.displayHp += (0 - this.knight.displayHp) * Math.min(1, dt * 8);
+            if (!defeatHandled) {
+              defeatHandled = true;
+              this.effects.addShake(13);
+              this.effects.addScreenFlash("#ff4238", 0.36);
+              this.effects.spawnBurst(this.knight.x, this.knight.y - 30, 22, {
+                kind: "debris",
+                color: "#c8d2e6",
+                spread: Math.PI * 2,
+                speedMin: 110,
+                speedMax: 320,
+                sizeMin: 3,
+                sizeMax: 6.5,
+                upBias: 130,
+                maxLife: 0.65,
+              });
+              if (KK.audio) KK.audio.playDefeat();
+            }
           }
 
           // Update enemies & wall-slam physics (with hazard pit & avoidance awareness)
           for (let i = 0; i < enemies.length; i++) {
             enemies[i].update(dt, this.knight, this.effects, {
               hazards: this.hazards,
-              onWallSlam: () => {
-                stats.wallSlams += 1;
+              onWallSlam: (enemy) => {
+                this.score.recordWallSlam(enemy, this.effects);
               },
             });
           }
 
           // Enemy-to-enemy knockback chain bowling
-          KK.Physics.resolveEnemyCollisions(enemies, CONFIG, this.effects);
+          KK.Physics.resolveEnemyCollisions(enemies, CONFIG, this.effects, {
+            onChain: (_attacker, victim) => {
+              this.score.recordChain(victim, this.effects);
+            },
+          });
 
           // Check environmental hazards (spikes & ember pits)
           this.hazards.resolveEnemyHazards(enemies, this.effects, {
-            onHazardKill: () => {
-              stats.hazardKills += 1;
+            onHazardKill: (enemy, cause) => {
+              if (!enemy.scored) {
+                enemy.scored = true;
+                this.score.recordEnemyDefeat(enemy, cause, this.effects, this.knight);
+              }
             },
           });
           this.hazards.resolveKnightHazards(this.knight, this.effects);
 
           // Enemy melee weapon attacks vs knight (blockable with K/Shift!)
-          KK.Physics.resolveEnemyAttacks(enemies, this.knight, CONFIG, this.effects);
+          KK.Physics.resolveEnemyAttacks(enemies, this.knight, CONFIG, this.effects, {
+            onGuardBlock: (enemy) => {
+              this.score.recordGuardBlock(enemy, this.effects);
+            },
+          });
 
           // Enemy contact & knight shield block counter-push
           KK.Physics.resolveEnemyVsKnight(
             this.knight,
             enemies,
             CONFIG,
-            this.effects
+            this.effects,
+            {
+              onGuardBlock: (enemy) => {
+                this.score.recordGuardBlock(enemy, this.effects);
+              },
+            }
           );
 
-          // Clean up defeated enemies with shatter debris
+          // Clean up defeated enemies with shatter debris & score non-hazard KOs
           for (let i = enemies.length - 1; i >= 0; i--) {
             const e = enemies[i];
             if (e.dead) {
-              stats.defeated += 1;
+              if (!e.scored) {
+                e.scored = true;
+                this.score.recordEnemyDefeat(
+                  e,
+                  e.defeatCause || "sword",
+                  this.effects,
+                  this.knight
+                );
+              }
               if (KK.audio) KK.audio.playEnemyKO();
               this.effects.spawnBurst(e.x, Math.min(e.y, CONFIG.arena.groundY) - e.height * 0.5, 16, {
                 kind: "debris",
@@ -236,7 +287,7 @@
           }
 
           // Keep the arena lively by replenishing enemies on safe stone deck
-          if (enemies.length < 3) {
+          if (!this.knight.dead && enemies.length < 3) {
             respawnTimer += dt;
             if (respawnTimer >= 1.45) {
               respawnTimer = 0;
@@ -254,23 +305,37 @@
         const targetAlpha = this.state.phase === "title" ? 1 : 0;
         this.state.titleAlpha += (targetAlpha - this.state.titleAlpha) * Math.min(1, dt * 4.5);
 
-        if (hpFillEl) {
-          const pct = Math.max(0, Math.min(100, (this.knight.hp / this.knight.maxHp) * 100));
-          hpFillEl.style.width = `${pct.toFixed(1)}%`;
+        // Sync Knight HP bar (with trailing damage drain & low-HP alert)
+        const hpPct = Math.max(0, Math.min(100, (this.knight.hp / this.knight.maxHp) * 100));
+        const drainPct = Math.max(
+          hpPct,
+          Math.min(100, (this.knight.displayHp / this.knight.maxHp) * 100)
+        );
+        if (hpFillEl) hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
+        if (hpDrainEl) hpDrainEl.style.width = `${drainPct.toFixed(1)}%`;
+        if (hpTextEl) hpTextEl.textContent = `${this.knight.hp}/${this.knight.maxHp}`;
+        if (hpPlaqueEl) {
+          hpPlaqueEl.classList.toggle("is-low-hp", !this.knight.dead && this.knight.hp <= 30);
         }
-        if (hpTextEl) {
-          hpTextEl.textContent = `${this.knight.hp}`;
+
+        // Sync Score & Best plaque
+        if (scoreEl) scoreEl.textContent = `${this.score.score}`;
+        if (bestEl) bestEl.textContent = `${this.score.bestScore}`;
+        if (scorePlaqueEl) {
+          scorePlaqueEl.classList.toggle("is-pop", this.score.popPulse > 0.25);
         }
+
+        // Sync center/right status plaques
         if (phaseEl) {
           if (this.knight.dead) {
             phaseEl.textContent = "Fallen! Press R";
           } else if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
             const prof = this.knight.getKnockbackProfile();
             phaseEl.textContent = `Aim: ${prof.label} · ${Math.round(this.knight.chargeRatio * 100)}%`;
-          } else if (stats.hits > 0 || stats.wallSlams > 0 || stats.hazardKills > 0) {
-            phaseEl.textContent = `KO: ${stats.defeated} · Hazard: ${stats.hazardKills} · Slam: ${stats.wallSlams}`;
+          } else if (this.score.stats.hazardKills > 0) {
+            phaseEl.textContent = `Hazard KOs: ${this.score.stats.hazardKills} · Total KO: ${this.score.stats.defeated}`;
           } else {
-            phaseEl.textContent = "Push Enemies into Spikes & Pits!";
+            phaseEl.textContent = "Push Enemies into Hazards!";
           }
         }
         if (stateEl) {
@@ -317,24 +382,48 @@
         }
 
         if (this.knight.dead) {
-          const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
-          const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
-          ctx.save();
-          ctx.fillStyle = "rgba(12, 10, 18, 0.72)";
-          ctx.fillRect(cx - 170, cy - 38, 340, 76);
-          ctx.strokeStyle = "rgba(224, 163, 68, 0.72)";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(cx - 170, cy - 38, 340, 76);
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.font = '700 28px "Palatino Linotype", Georgia, serif';
-          ctx.fillStyle = "#ff9a85";
-          ctx.fillText("KNIGHT FALLEN", cx, cy - 8);
-          ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-          ctx.fillStyle = "#f7ebd0";
-          ctx.fillText("PRESS R TO RESET ARENA", cx, cy + 20);
-          ctx.restore();
+          this._renderDefeatOverlay(ctx);
         }
+      },
+      _renderDefeatOverlay(ctx) {
+        const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
+        const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
+        const s = this.score.stats;
+
+        ctx.save();
+        ctx.fillStyle = "rgba(10, 9, 16, 0.84)";
+        ctx.fillRect(cx - 200, cy - 82, 400, 166);
+        ctx.strokeStyle = "rgba(224, 163, 68, 0.78)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - 200, cy - 82, 400, 166);
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = '700 30px "Palatino Linotype", Georgia, serif';
+        ctx.fillStyle = "#ff9a85";
+        ctx.fillText("KNIGHT FALLEN", cx, cy - 52);
+
+        ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#ffe38f";
+        ctx.fillText(`SCORE: ${this.score.score}`, cx, cy - 18);
+
+        ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = this.score.newBest ? "#80f59b" : "#b8bfd4";
+        const bestLabel = this.score.newBest
+          ? `NEW BEST! (${this.score.bestScore})`
+          : `BEST: ${this.score.bestScore}`;
+        ctx.fillText(bestLabel, cx, cy + 4);
+
+        ctx.fillStyle = "#efe5ce";
+        ctx.fillText(
+          `KOs: ${s.defeated}  ·  HAZARD KOs: ${s.hazardKills}  ·  SLAMS: ${s.wallSlams}`,
+          cx,
+          cy + 30
+        );
+
+        ctx.fillStyle = "#e0a344";
+        ctx.fillText("PRESS R OR CLICK TO PLAY AGAIN", cx, cy + 58);
+        ctx.restore();
       },
     };
 
@@ -349,7 +438,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 11 · Combat Feedback";
+      statusEl.textContent = "Phase 13 · Health & Score";
     }
 
     loop.start();
