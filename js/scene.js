@@ -203,6 +203,8 @@
 
     render(ctx, time, options) {
       const showTitleCrest = options && options.showTitleCrest;
+      const titleAlpha =
+        options && typeof options.titleAlpha === "number" ? options.titleAlpha : 1;
       const fps = (options && options.fps) || 0;
 
       this._drawSky(ctx, time);
@@ -213,8 +215,11 @@
       this._drawRearParapet(ctx);
 
       // Optional arena-sky title crest during title/ready phase
-      if (showTitleCrest) {
+      if (showTitleCrest && titleAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = titleAlpha;
         this._drawCanvasTitle(ctx, time);
+        ctx.restore();
       }
 
       this._drawFloor(ctx, time);

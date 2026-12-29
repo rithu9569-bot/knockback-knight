@@ -79,7 +79,7 @@
           Your browser does not support the HTML5 canvas element.
         </canvas>
 
-        <!-- Overlay container reserved for Phase 3+ HUD, menus, and status plaques -->
+        <!-- Overlay container reserved for HUD, menus, and status plaques -->
         <div id="ui-layer" class="ui-layer" aria-hidden="true">
           <div class="hud-top">
             <div class="hud-plaque">
@@ -88,11 +88,11 @@
             </div>
             <div class="hud-plaque hud-plaque-center">
               <span class="hud-dot" aria-hidden="true"></span>
-              <span id="hud-phase" class="hud-value">Ready for Battle</span>
+              <span id="hud-phase" class="hud-value">Knight Ready</span>
             </div>
             <div class="hud-plaque hud-plaque-right">
-              <span class="hud-label">Bounds</span>
-              <span id="hud-bounds" class="hud-value">784 &times; 378</span>
+              <span class="hud-label">State</span>
+              <span id="hud-state" class="hud-value">Idle</span>
             </div>
           </div>
         </div>
@@ -110,10 +110,14 @@
       </span>
       <span class="footer-sep" aria-hidden="true">&diams;</span>
       <span class="footer-item">
-        <kbd>J</kbd> Knockback Strike
+        <kbd>J</kbd> Slash
+      </span>
+      <span class="footer-sep" aria-hidden="true">&diams;</span>
+      <span class="footer-item">
+        <kbd>K</kbd> Guard
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 2 &middot; Arena Design</span>
+      <span id="meta-status" class="footer-status">Phase 3 &middot; Knight Character</span>
     </footer>
   </main>
 
@@ -122,6 +126,7 @@
   <script src="js/canvas.js"></script>
   <script src="js/input.js"></script>
   <script src="js/scene.js"></script>
+  <script src="js/knight.js"></script>
   <script src="js/loop.js"></script>
   <script src="js/main.js"></script>
 </body>

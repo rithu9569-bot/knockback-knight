@@ -32,6 +32,33 @@
       floorHeight: FLOOR_HEIGHT,
     }),
 
+    // Playable knight physics, hitbox, and animation timing constants.
+    knight: Object.freeze({
+      width: 38,
+      height: 64,
+      moveSpeed: 290,
+      guardMoveSpeed: 120,
+      groundAccel: 2200,
+      groundFriction: 2000,
+      airAccel: 1450,
+      airDrag: 320,
+      gravity: 1620,
+      maxFallSpeed: 760,
+      jumpVelocity: -575,
+      coyoteTime: 0.11,
+      jumpBufferTime: 0.12,
+
+      // 3-phase sword slash timings (windup -> active cleave -> recovery).
+      attackWindup: 0.085,
+      attackActive: 0.125,
+      attackRecovery: 0.16,
+      attackCooldown: 0.06,
+      attackRange: 72,
+      attackHeight: 54,
+      attackLungeSpeed: 145,
+      knockbackForce: 540,
+    }),
+
     // Fixed simulation step for deterministic physics (60 Hz).
     fixedStep: 1 / 60,
     maxFrameDelta: 0.1,
@@ -73,6 +100,15 @@
       fireOuter: "#e85d1f",
       fireMid: "#f59e2d",
       fireCore: "#fff0b3",
+
+      // Knight sprite palette (steel, burnished gold, and royal crimson)
+      steelDark: "#4b566e",
+      steelMid: "#8996b2",
+      steelLight: "#c8d2e6",
+      steelShine: "#f0f4ff",
+      leatherDark: "#38251d",
+      leatherMid: "#5c3b2c",
+      visorDark: "#12151f",
 
       textPrimary: "#f7ebd0",
       textMuted: "#a4adc6",
