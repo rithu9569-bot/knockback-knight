@@ -7,7 +7,6 @@
   function bootstrap() {
     const canvasEl = document.getElementById("game-canvas");
     const statusEl = document.getElementById("meta-status");
-    const phaseEl = document.getElementById("hud-phase");
     const stateEl = document.getElementById("hud-state");
     const hpPlaqueEl = document.getElementById("hud-hp-plaque");
     const hpFillEl = document.getElementById("hud-hp-fill");
@@ -19,7 +18,7 @@
     const timerPlaqueEl = document.getElementById("hud-timer-plaque");
     const levelEl = document.getElementById("hud-level");
     const timerEl = document.getElementById("hud-timer");
-    const goalEl = document.getElementById("hud-goal");
+    const remainingEl = document.getElementById("hud-remaining");
 
     const keyEls = {
       left: document.getElementById("key-left"),
@@ -425,31 +424,26 @@
           scorePlaqueEl.classList.toggle("is-pop", this.score.popPulse > 0.25);
         }
 
+        const remainingEnemies = Math.max(0, levelTarget - levelKills);
+
         if (levelEl) levelEl.textContent = `LVL ${timer.level}`;
         if (timerEl) timerEl.textContent = timer.formatTime();
-        if (goalEl) goalEl.textContent = `${Math.min(levelKills, levelTarget)}/${levelTarget}`;
+        if (remainingEl) remainingEl.textContent = `${remainingEnemies}`;
         if (timerPlaqueEl) {
           const urgency = timer.getUrgency();
           timerPlaqueEl.classList.toggle("is-warning", urgency === "warning");
           timerPlaqueEl.classList.toggle("is-critical", urgency === "critical");
         }
 
-        if (phaseEl) {
-          if (this.state.phase === "level_clear") {
-            phaseEl.textContent = `Level ${timer.level} Clear!`;
-          } else if (this.state.phase === "time_up") {
-            phaseEl.textContent = "Time's Up! Press R";
-          } else if (this.knight.dead) {
-            phaseEl.textContent = "Fallen! Press R";
+        if (stateEl) {
+          if (this.knight.dead) {
+            stateEl.textContent = "Fallen";
           } else if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
             const prof = this.knight.getKnockbackProfile();
-            phaseEl.textContent = `Aim: ${prof.label} · ${Math.round(this.knight.chargeRatio * 100)}%`;
+            stateEl.textContent = `${prof.label} ${Math.round(this.knight.chargeRatio * 100)}%`;
           } else {
-            phaseEl.textContent = `Goal: ${Math.min(levelKills, levelTarget)}/${levelTarget} KOs`;
+            stateEl.textContent = this.knight.getStateLabel();
           }
-        }
-        if (stateEl) {
-          stateEl.textContent = this.knight.dead ? "Fallen" : this.knight.getStateLabel();
         }
       },
       render(_alpha, elapsed, fps) {
@@ -582,7 +576,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 14 · Timer System";
+      statusEl.textContent = "Phase 15 · HUD Design";
     }
 
     loop.start();

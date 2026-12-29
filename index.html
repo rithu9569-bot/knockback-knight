@@ -79,37 +79,45 @@
           Your browser does not support the HTML5 canvas element.
         </canvas>
 
-        <!-- Overlay container reserved for HUD, menus, and status plaques -->
+        <!-- Complete medieval HUD overlay -->
         <div id="ui-layer" class="ui-layer" aria-hidden="true">
           <div class="hud-top">
-            <div id="hud-hp-plaque" class="hud-plaque hud-hp-plaque">
-              <span class="hud-label">HP</span>
-              <span class="hud-hp-bar" aria-hidden="true">
-                <span id="hud-hp-drain" class="hud-hp-drain" style="width: 100%"></span>
-                <span id="hud-hp-fill" class="hud-hp-fill" style="width: 100%"></span>
-              </span>
-              <span id="hud-hp-text" class="hud-value">100/100</span>
+            <div class="hud-group hud-group-left">
+              <div id="hud-hp-plaque" class="hud-plaque hud-hp-plaque">
+                <span class="hud-label">HP</span>
+                <span class="hud-hp-bar" aria-hidden="true">
+                  <span id="hud-hp-drain" class="hud-hp-drain" style="width: 100%"></span>
+                  <span id="hud-hp-fill" class="hud-hp-fill" style="width: 100%"></span>
+                </span>
+                <span id="hud-hp-text" class="hud-value">100/100</span>
+              </div>
+
+              <div id="hud-score-plaque" class="hud-plaque hud-score-plaque">
+                <span class="hud-label">Score</span>
+                <span id="hud-score" class="hud-value hud-score-value">0</span>
+                <span class="hud-sep" aria-hidden="true">&middot;</span>
+                <span class="hud-label">Best</span>
+                <span id="hud-best" class="hud-value">0</span>
+              </div>
             </div>
+
             <div id="hud-timer-plaque" class="hud-plaque hud-timer-plaque">
-              <span id="hud-level" class="hud-label">LVL 1</span>
+              <span id="hud-level" class="hud-level-badge">LVL 1</span>
               <span id="hud-timer" class="hud-timer-value">01:00</span>
-              <span class="hud-sep" aria-hidden="true">&middot;</span>
-              <span id="hud-goal" class="hud-value">0/6</span>
             </div>
-            <div id="hud-score-plaque" class="hud-plaque hud-score-plaque">
-              <span class="hud-label">Score</span>
-              <span id="hud-score" class="hud-value">0</span>
-              <span class="hud-sep" aria-hidden="true">&middot;</span>
-              <span class="hud-label">Best</span>
-              <span id="hud-best" class="hud-value">0</span>
-            </div>
-            <div class="hud-plaque hud-plaque-center">
-              <span class="hud-dot" aria-hidden="true"></span>
-              <span id="hud-phase" class="hud-value">Goal: 0/6 KOs</span>
-            </div>
-            <div class="hud-plaque hud-plaque-right">
-              <span class="hud-label">State</span>
-              <span id="hud-state" class="hud-value">Idle</span>
+
+            <div class="hud-group hud-group-right">
+              <div id="hud-enemies-plaque" class="hud-plaque hud-enemies-plaque">
+                <span class="hud-dot" aria-hidden="true"></span>
+                <span class="hud-label">Enemies</span>
+                <span id="hud-remaining" class="hud-value hud-remaining-value">6</span>
+                <span class="hud-label hud-sub-label">Left</span>
+              </div>
+
+              <div class="hud-plaque hud-plaque-right">
+                <span class="hud-label">Stance</span>
+                <span id="hud-state" class="hud-value">Idle</span>
+              </div>
             </div>
           </div>
         </div>
@@ -154,7 +162,7 @@
         <kbd id="key-reset">R</kbd> Reset
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 14 &middot; Timer System</span>
+      <span id="meta-status" class="footer-status">Phase 15 &middot; HUD Design</span>
     </footer>
   </main>
 
