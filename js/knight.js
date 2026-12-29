@@ -305,7 +305,7 @@
       this.hasInteracted = true;
     }
 
-    update(dt, input) {
+    update(dt, input, hazards) {
       this.animTime += dt;
 
       // Read keyboard movement controls (SOCD last-direction-wins horizontal axis)
@@ -585,8 +585,14 @@
         if (this.vy < 0) this.vy = 0;
       }
 
-      // Ground collision
-      if (this.y >= this.arena.groundY) {
+      // Ground collision (skip solid deck when stepping squarely over an open chasm pit!)
+      const overPit =
+        hazards && typeof hazards.isOverPit === "function"
+          ? hazards.isOverPit(this.x)
+          : false;
+      if (overPit && this.y >= this.arena.groundY) {
+        this.grounded = false;
+      } else if (this.y >= this.arena.groundY && !overPit) {
         this.y = this.arena.groundY;
         if (!wasGrounded && this.vy > 140) {
           this.landTimer = 0.12;

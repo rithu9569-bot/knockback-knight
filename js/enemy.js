@@ -188,6 +188,7 @@
       if (this.dead) return;
 
       this.animTime += dt;
+      const hazards = callbacks && callbacks.hazards;
 
       // Smooth trailing ghost HP bar drain
       this.displayHp += (this.hp - this.displayHp) * Math.min(1, dt * 6);
@@ -209,7 +210,7 @@
       if (this.dying) {
         this.deathTimer += dt;
         this.tumbleAngle += this.tumbleSpin * dt;
-        KK.Physics.stepBody(this, dt, this.config, null);
+        KK.Physics.stepBody(this, dt, this.config, null, { hazards });
         if (this.deathTimer >= this.deathDuration) {
           this.dead = true;
         }
@@ -241,11 +242,12 @@
         this.tumbleAngle += (0 - this.tumbleAngle) * Math.min(1, dt * 12);
         this.tumbleSpin = 0;
 
-        this._updateAI(dt, knight, effects);
+        this._updateAI(dt, knight, effects, hazards);
       }
 
       // Apply gravity, friction, and iron wall bounce physics
       KK.Physics.stepBody(this, dt, this.config, effects, {
+        hazards,
         onWallSlam: (body, slamDamage, impactSpeed) => {
           body.takeDamage(slamDamage);
           if (callbacks && callbacks.onWallSlam) {
@@ -260,7 +262,7 @@
       this.scaleY += (1 - this.scaleY) * relax;
     }
 
-    _updateAI(dt, knight, effects) {
+    _updateAI(dt, knight, effects, hazards) {
       const s = this.spec;
 
       // Active attack sequence
@@ -322,9 +324,19 @@
 
         if (dist > engageRange - 8) {
           this.state = "chase";
-          const targetVx = this.facing * s.moveSpeed;
-          this.vx += (targetVx - this.vx) * Math.min(1, dt * 6);
-          this.walkCycle += dt * (s.moveSpeed * 0.115);
+          // Avoid casually walking off an open chasm pit unless knocked in!
+          if (
+            this.grounded &&
+            hazards &&
+            hazards.isNearPitEdge(this.x, this.facing, 26)
+          ) {
+            this.vx += (0 - this.vx) * Math.min(1, dt * 10);
+            this.state = "idle";
+          } else {
+            const targetVx = this.facing * s.moveSpeed;
+            this.vx += (targetVx - this.vx) * Math.min(1, dt * 6);
+            this.walkCycle += dt * (s.moveSpeed * 0.115);
+          }
 
           // Playful goblin hop while chasing
           if (s.hopCooldown && this.grounded) {
@@ -351,6 +363,12 @@
           this.patrolDir = 1;
         } else if (this.x > this.arena.right - margin) {
           this.patrolDir = -1;
+        } else if (
+          hazards &&
+          hazards.isNearPitEdge(this.x, this.patrolDir, 28)
+        ) {
+          this.patrolDir *= -1;
+          this.patrolTimer = 1.4;
         } else if (this.patrolTimer <= 0) {
           this.patrolDir *= -1;
           this.patrolTimer = 1.6 + Math.random() * 1.8;

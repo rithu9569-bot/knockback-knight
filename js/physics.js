@@ -202,9 +202,16 @@
         if (body.vy < 0) body.vy = 0;
       }
 
-      // Floor collision & realistic capped tumble bounce
+      // Floor collision & realistic capped tumble bounce (skip solid floor inside open chasm pits!)
       const wasGrounded = body.grounded;
-      if (body.y >= arena.groundY) {
+      const hazards = callbacks && callbacks.hazards;
+      const overPit = hazards && typeof hazards.isOverPit === "function"
+        ? hazards.isOverPit(body.x)
+        : false;
+
+      if (overPit && body.y >= arena.groundY) {
+        body.grounded = false;
+      } else if (body.y >= arena.groundY && !overPit) {
         body.y = arena.groundY;
         const maxBounces = phys.maxFloorBounces || 2;
         const bounceCount = body.floorBounces || 0;

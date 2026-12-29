@@ -27,9 +27,10 @@
     const input = new KK.InputManager(canvasEl);
     const effects = new KK.EffectsManager();
     const scene = new KK.ArenaScene(CONFIG);
+    const hazards = new KK.HazardSystem(CONFIG);
 
-    // Spawn the Knight slightly left of center facing an enemy trio.
-    const spawnX = CONFIG.arena.left + CONFIG.arena.width * 0.34;
+    // Spawn the Knight safely on the wide central moonlit deck.
+    const spawnX = 450;
     const knight = new KK.Knight(CONFIG, spawnX, CONFIG.arena.groundY);
 
     let enemies = [];
@@ -37,14 +38,16 @@
     const stats = {
       hits: 0,
       wallSlams: 0,
+      hazardKills: 0,
       defeated: 0,
     };
 
     function spawnInitialEnemies() {
+      // Positioned cleanly on solid stone deck, right beside spike beds & pits
       enemies = [
-        new KK.Enemy("goblin", CONFIG, CONFIG.arena.left + 445, CONFIG.arena.groundY),
-        new KK.Enemy("skeleton", CONFIG, CONFIG.arena.left + 555, CONFIG.arena.groundY),
-        new KK.Enemy("brute", CONFIG, CONFIG.arena.left + 685, CONFIG.arena.groundY),
+        new KK.Enemy("brute", CONFIG, 365, CONFIG.arena.groundY),
+        new KK.Enemy("goblin", CONFIG, 535, CONFIG.arena.groundY),
+        new KK.Enemy("skeleton", CONFIG, 590, CONFIG.arena.groundY),
       ];
       respawnTimer = 0;
     }
@@ -55,10 +58,7 @@
       const type = types[Math.floor(Math.random() * types.length)];
       const side =
         preferSide || (knight.x > CONFIG.arena.left + CONFIG.arena.width * 0.5 ? "left" : "right");
-      const x =
-        side === "left"
-          ? CONFIG.arena.left + 52 + Math.random() * 60
-          : CONFIG.arena.right - 52 - Math.random() * 60;
+      const x = hazards.getSafeSpawnX(side);
       const enemy = new KK.Enemy(type, CONFIG, x, CONFIG.arena.groundY);
       effects.spawnRing(x, CONFIG.arena.groundY - 26, {
         startR: 6,
@@ -75,6 +75,7 @@
       effects.reset();
       stats.hits = 0;
       stats.wallSlams = 0;
+      stats.hazardKills = 0;
       stats.defeated = 0;
       spawnInitialEnemies();
     }
@@ -118,6 +119,7 @@
       canvas: gameCanvas,
       input,
       scene,
+      hazards,
       knight,
       effects,
       stats,
@@ -132,6 +134,7 @@
       update(dt, elapsed) {
         this.state.time = elapsed;
         this.scene.update(dt, elapsed);
+        this.hazards.update(dt);
         this.effects.update(dt);
 
         if (this.input.wasPressed("KeyR")) {
@@ -144,7 +147,7 @@
         // Freeze entity simulation briefly during hitstop for punchy impact feel
         if (!this.effects.isFrozen()) {
           if (!this.knight.dead) {
-            this.knight.update(dt, this.input);
+            this.knight.update(dt, this.input, this.hazards);
 
             // Resolve controlled knockback sword attack against nearby enemies
             KK.Physics.resolveKnightAttack(
@@ -160,9 +163,10 @@
             );
           }
 
-          // Update enemies & wall-slam physics
+          // Update enemies & wall-slam physics (with hazard pit & avoidance awareness)
           for (let i = 0; i < enemies.length; i++) {
             enemies[i].update(dt, this.knight, this.effects, {
+              hazards: this.hazards,
               onWallSlam: () => {
                 stats.wallSlams += 1;
               },
@@ -171,6 +175,14 @@
 
           // Enemy-to-enemy knockback chain bowling
           KK.Physics.resolveEnemyCollisions(enemies, CONFIG, this.effects);
+
+          // Check environmental hazards (spikes & ember pits)
+          this.hazards.resolveEnemyHazards(enemies, this.effects, {
+            onHazardKill: () => {
+              stats.hazardKills += 1;
+            },
+          });
+          this.hazards.resolveKnightHazards(this.knight, this.effects);
 
           // Enemy melee weapon attacks vs knight (blockable with K/Shift!)
           KK.Physics.resolveEnemyAttacks(enemies, this.knight, CONFIG, this.effects);
@@ -188,7 +200,7 @@
             const e = enemies[i];
             if (e.dead) {
               stats.defeated += 1;
-              this.effects.spawnBurst(e.x, e.y - e.height * 0.5, 16, {
+              this.effects.spawnBurst(e.x, Math.min(e.y, CONFIG.arena.groundY) - e.height * 0.5, 16, {
                 kind: "debris",
                 color: e.spec.debrisColor,
                 spread: Math.PI * 2,
@@ -199,15 +211,11 @@
                 upBias: 110,
                 maxLife: 0.55,
               });
-              this.effects.spawnPopup(e.x, e.y - e.height - 8, `${e.spec.name.toUpperCase()} DOWN!`, {
-                color: "#f7d58b",
-                size: 13,
-              });
               enemies.splice(i, 1);
             }
           }
 
-          // Keep the Phase 5 arena lively by replenishing enemies
+          // Keep the arena lively by replenishing enemies on safe stone deck
           if (enemies.length < 3) {
             respawnTimer += dt;
             if (respawnTimer >= 1.45) {
@@ -239,10 +247,10 @@
           } else if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
             const prof = this.knight.getKnockbackProfile();
             phaseEl.textContent = `Aim: ${prof.label} · ${Math.round(this.knight.chargeRatio * 100)}%`;
-          } else if (stats.hits > 0 || stats.wallSlams > 0) {
-            phaseEl.textContent = `Hits: ${stats.hits} · Slams: ${stats.wallSlams} · KO: ${stats.defeated}`;
+          } else if (stats.hits > 0 || stats.wallSlams > 0 || stats.hazardKills > 0) {
+            phaseEl.textContent = `KO: ${stats.defeated} · Hazard: ${stats.hazardKills} · Slam: ${stats.wallSlams}`;
           } else {
-            phaseEl.textContent = "Hold J (+W/S) · K+J Bash";
+            phaseEl.textContent = "Push Enemies into Spikes & Pits!";
           }
         }
         if (stateEl) {
@@ -266,6 +274,9 @@
           showTitleCrest: this.state.titleAlpha > 0.02,
           fps,
         });
+
+        // Draw recessed ember pits & forged-iron spike beds over the cut deck
+        this.hazards.render(ctx, elapsed);
 
         for (let i = 0; i < enemies.length; i++) {
           enemies[i].render(ctx);
@@ -309,7 +320,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 8 · Enemy Knockback Physics";
+      statusEl.textContent = "Phase 9 · Hazard System";
     }
 
     loop.start();

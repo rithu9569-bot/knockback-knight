@@ -32,6 +32,22 @@
       floorHeight: FLOOR_HEIGHT,
     }),
 
+    // Environmental arena hazards (pits carved into the battlement + iron floor spikes).
+    hazards: Object.freeze({
+      pits: Object.freeze([
+        Object.freeze({ id: "pit-left", x: 122, width: 76, label: "ABYSS" }),
+        Object.freeze({ id: "pit-right", x: 762, width: 76, label: "ABYSS" }),
+      ]),
+      spikes: Object.freeze([
+        Object.freeze({ id: "spikes-left", x: 264, width: 64, height: 18, count: 4 }),
+        Object.freeze({ id: "spikes-right", x: 632, width: 64, height: 18, count: 4 }),
+      ]),
+      pitFallMargin: 10,
+      pitKillDepth: 26,
+      knightPitDamage: 18,
+      knightSpikeDamage: 12,
+    }),
+
     // Playable knight physics, hitbox, and animation timing constants.
     knight: Object.freeze({
       width: 38,

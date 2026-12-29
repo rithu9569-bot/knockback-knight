@@ -575,7 +575,8 @@
       ctx.closePath();
       ctx.fill();
 
-      // Clear playable floor top boundary rail (exact physics surface line)
+      // Clear playable floor top boundary rail (broken cleanly at open chasm pits)
+      const pits = (this.config.hazards && this.config.hazards.pits) || [];
       ctx.fillStyle = colors.stoneHighlight;
       ctx.fillRect(arena.left, y - 1, arena.width, 3);
       ctx.fillStyle = "rgba(245, 209, 140, 0.25)";
@@ -585,6 +586,12 @@
       ctx.fillStyle = "rgba(8, 9, 14, 0.55)";
       ctx.fillRect(0, y + 24, width, 2);
       ctx.fillRect(0, y + 54, width, 2);
+
+      // Cut open recesses where chasm pits sit so HazardSystem fills them cleanly
+      for (let i = 0; i < pits.length; i++) {
+        ctx.fillStyle = "#0b0912";
+        ctx.fillRect(pits[i].x, y - 1, pits[i].width, height - y + 2);
+      }
     }
 
     _drawSideWall(ctx, side, time) {

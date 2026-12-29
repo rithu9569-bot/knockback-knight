@@ -1,0 +1,475 @@
+(function (global) {
+  "use strict";
+
+  const KK = (global.KnockbackKnight = global.KnockbackKnight || {});
+
+  /**
+   * Manages medieval arena environmental hazards:
+   * - Twin recessed Ember Chasm Pits (carved directly into the stone deck)
+   * - Twin forged-iron Floor Spike Traps
+   *
+   * Enemies pushed or knocked into any hazard are defeated with dramatic VFX.
+   * The knight takes fair damage and safely vaults/bounces clear.
+   */
+  class HazardSystem {
+    constructor(config) {
+      this.config = config;
+      this.arena = config.arena;
+      this.spec = config.hazards;
+      this.pits = this.spec.pits || [];
+      this.spikes = this.spec.spikes || [];
+      this.time = 0;
+
+      // Ambient rising ember particles inside each chasm pit
+      this.pitEmbers = [];
+      for (let i = 0; i < this.pits.length; i++) {
+        const pit = this.pits[i];
+        for (let k = 0; k < 10; k++) {
+          this.pitEmbers.push({
+            pit,
+            xOffset: 6 + Math.random() * (pit.width - 12),
+            life: Math.random(),
+            speed: 0.35 + Math.random() * 0.45,
+            size: 1.6 + Math.random() * 2.4,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
+    }
+
+    update(dt) {
+      this.time += dt;
+      for (let i = 0; i < this.pitEmbers.length; i++) {
+        const e = this.pitEmbers[i];
+        e.life += dt * e.speed;
+        if (e.life >= 1) {
+          e.life = 0;
+          e.xOffset = 6 + Math.random() * (e.pit.width - 12);
+        }
+      }
+    }
+
+    /**
+     * Returns the pit containing the given X center (with optional foot support
+     * margin so entities standing on the solid stone lip don't fall unfairly).
+     */
+    getPitAt(x, margin) {
+      const m = margin !== undefined ? margin : this.spec.pitFallMargin;
+      for (let i = 0; i < this.pits.length; i++) {
+        const pit = this.pits[i];
+        if (x > pit.x + m && x < pit.x + pit.width - m) {
+          return pit;
+        }
+      }
+      return null;
+    }
+
+    isOverPit(x, margin) {
+      return this.getPitAt(x, margin) !== null;
+    }
+
+    /**
+     * Returns true if an X coordinate (with half-width) lies inside or within
+     * caution range of a pit — used by voluntary enemy AI so enemies avoid
+     * suiciding into pits unless knocked in by the knight.
+     */
+    isNearPitEdge(x, dir, lookAhead) {
+      const probeX = x + dir * lookAhead;
+      for (let i = 0; i < this.pits.length; i++) {
+        const pit = this.pits[i];
+        if (probeX > pit.x - 4 && probeX < pit.x + pit.width + 4) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * Returns true if an X point is inside any spike bed hitbox.
+     */
+    getSpikeOverlap(hitbox) {
+      const groundY = this.arena.groundY;
+      for (let i = 0; i < this.spikes.length; i++) {
+        const sp = this.spikes[i];
+        const spBox = {
+          x: sp.x + 5,
+          y: groundY - sp.height + 2,
+          width: sp.width - 10,
+          height: sp.height,
+        };
+        if (KK.Physics && KK.Physics.rectsOverlap(hitbox, spBox)) {
+          return sp;
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Returns a guaranteed safe solid stone X coordinate on the main deck
+     * (never inside a pit or on top of spikes).
+     */
+    getSafeSpawnX(side) {
+      if (side === "left") {
+        return 350 + Math.random() * 60;
+      }
+      if (side === "right") {
+        return 540 + Math.random() * 60;
+      }
+      return 360 + Math.random() * 240;
+    }
+
+    /**
+     * Checks all living enemies against floor spikes and chasm pits.
+     * Enemies pushed/knocked into spikes or falling into a pit are defeated!
+     */
+    resolveEnemyHazards(enemies, effects, callbacks) {
+      const groundY = this.arena.groundY;
+
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (enemy.dead || enemy.dying) continue;
+
+        // 1. Chasm Pit Instant KO
+        if (enemy.y >= groundY + this.spec.pitKillDepth) {
+          const pit = this.getPitAt(enemy.x, 0) || this.pits[0];
+          enemy.hp = 0;
+          enemy.dying = true;
+          enemy.deathTimer = enemy.deathDuration;
+          enemy.dead = true;
+          enemy.state = "death";
+
+          if (effects) {
+            effects.addHitstop(0.055);
+            effects.addShake(9);
+            const fxX = pit ? pit.x + pit.width * 0.5 : enemy.x;
+            effects.spawnRing(fxX, groundY + 12, {
+              startR: 10,
+              endR: 62,
+              color: "#ff7e36",
+              lineWidth: 5,
+              squashX: 1.25,
+              squashY: 0.48,
+              maxLife: 0.34,
+            });
+            effects.spawnBurst(fxX, groundY + 14, 18, {
+              color: "#ff9b3d",
+              spread: 1.25,
+              speedMin: 140,
+              speedMax: 360,
+              upBias: 160,
+              maxLife: 0.48,
+            });
+            effects.spawnPopup(fxX, groundY - 46, "PIT KO!", {
+              color: "#ff9d47",
+              size: 15,
+              maxLife: 0.9,
+            });
+          }
+          if (callbacks && callbacks.onHazardKill) {
+            callbacks.onHazardKill(enemy, "pit");
+          }
+          continue;
+        }
+
+        // 2. Iron Floor Spike Traps — instant defeat when knocked/pushed into spikes!
+        const sp = this.getSpikeOverlap(enemy.getBodyHitbox());
+        if (sp && (enemy.knockbackTimer > 0 || Math.abs(enemy.vx) > 150)) {
+          enemy.hp = 0;
+          enemy.hitFlashTimer = 0.2;
+          enemy.dying = true;
+          enemy.deathTimer = 0;
+          enemy.state = "death";
+          enemy.vy = -260;
+          enemy.vx = -Math.sign(enemy.vx || enemy.facing || 1) * 90;
+          enemy.tumbleSpin = (enemy.facing || 1) * 10;
+
+          if (effects) {
+            effects.addHitstop(0.06);
+            effects.addShake(9.5);
+            const cx = enemy.x;
+            const cy = groundY - sp.height * 0.6;
+            effects.spawnRing(cx, cy, {
+              startR: 6,
+              endR: 54,
+              color: "#ff6b57",
+              lineWidth: 5,
+              maxLife: 0.28,
+            });
+            effects.spawnBurst(cx, cy, 16, {
+              color: "#ff927a",
+              spread: 2.1,
+              speedMin: 120,
+              speedMax: 330,
+              upBias: 95,
+              maxLife: 0.4,
+            });
+            effects.spawnPopup(cx, groundY - 62, "SPIKED!", {
+              color: "#ff8570",
+              size: 15,
+              maxLife: 0.85,
+            });
+          }
+          if (callbacks && callbacks.onHazardKill) {
+            callbacks.onHazardKill(enemy, "spikes");
+          }
+        }
+      }
+    }
+
+    /**
+     * Checks the player knight against pits and floor spikes.
+     * Fair response: burn/spike damage + upward rescue bounce back toward safety.
+     */
+    resolveKnightHazards(knight, effects) {
+      if (knight.dead) return;
+      const groundY = this.arena.groundY;
+
+      // Pit fall rescue bounce
+      if (knight.y >= groundY + 18) {
+        const pit = this.getPitAt(knight.x, 0);
+        const safeX = pit
+          ? knight.x < pit.x + pit.width * 0.5
+            ? pit.x - 18
+            : pit.x + pit.width + 18
+          : this.arena.left + this.arena.width * 0.5;
+        const clampedSafeX = Math.max(
+          this.arena.left + knight.width * 0.5 + 4,
+          Math.min(this.arena.right - knight.width * 0.5 - 4, safeX)
+        );
+        const dirToSafe = Math.sign(clampedSafeX - knight.x) || 1;
+
+        knight.takeDamage(this.spec.knightPitDamage, dirToSafe);
+        knight.x = Math.abs(clampedSafeX - knight.x) > 42 ? clampedSafeX : knight.x;
+        knight.y = groundY - 6;
+        knight.vy = -440;
+        knight.vx = dirToSafe * 165;
+        knight.grounded = false;
+
+        if (effects) {
+          effects.addShake(8);
+          effects.spawnBurst(knight.x, groundY + 6, 12, {
+            color: "#ff9b42",
+            spread: 1.4,
+            speedMin: 90,
+            speedMax: 240,
+            upBias: 130,
+          });
+          effects.spawnPopup(knight.x, groundY - 68, `-${this.spec.knightPitDamage} BURN!`, {
+            color: "#ff9657",
+            size: 13,
+          });
+        }
+        return;
+      }
+
+      // Spike bed damage + crisp hop clear
+      if (knight.invulnTimer <= 0) {
+        const sp = this.getSpikeOverlap(knight.getBodyHitbox());
+        if (sp) {
+          const centerSp = sp.x + sp.width * 0.5;
+          const pushDir = knight.x >= centerSp ? 1 : -1;
+          if (knight.takeDamage(this.spec.knightSpikeDamage, pushDir)) {
+            knight.vy = -370;
+            knight.vx = pushDir * 190;
+            if (effects) {
+              effects.addShake(6.5);
+              effects.spawnBurst(knight.x, groundY - 12, 10, {
+                color: "#ff8c7a",
+                spread: 1.9,
+                speedMin: 90,
+                speedMax: 210,
+                upBias: 80,
+              });
+              effects.spawnPopup(knight.x, groundY - 72, `-${this.spec.knightSpikeDamage} SPIKES!`, {
+                color: "#ff8c7a",
+                size: 13,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    /**
+     * Renders glowing chasm pits (inside the cut floor shaft) and gleaming
+     * forged-iron floor spike beds on top of the stone deck.
+     */
+    render(ctx, time) {
+      this._renderPits(ctx, time);
+      this._renderSpikes(ctx, time);
+    }
+
+    _renderPits(ctx, time) {
+      const { groundY } = this.arena;
+      const pitDepth = this.config.height - groundY;
+
+      for (let i = 0; i < this.pits.length; i++) {
+        const pit = this.pits[i];
+        const pulse = 0.78 + 0.22 * Math.sin(time * 3.4 + i * 1.7);
+
+        // Deep abyssal shaft carved through the stone floor
+        const shaftGrad = ctx.createLinearGradient(0, groundY, 0, groundY + pitDepth);
+        shaftGrad.addColorStop(0, "#0b0912");
+        shaftGrad.addColorStop(0.45, "#231018");
+        shaftGrad.addColorStop(0.82, "#732018");
+        shaftGrad.addColorStop(1, "#e86320");
+        ctx.fillStyle = shaftGrad;
+        ctx.fillRect(pit.x, groundY - 1, pit.width, pitDepth + 2);
+
+        // Rising warm lava glow wash cast upward along the pit walls
+        const glowGrad = ctx.createRadialGradient(
+          pit.x + pit.width * 0.5,
+          groundY + pitDepth,
+          8,
+          pit.x + pit.width * 0.5,
+          groundY + pitDepth * 0.65,
+          pit.width * 1.15
+        );
+        glowGrad.addColorStop(0, `rgba(255, 166, 62, ${(0.55 * pulse).toFixed(3)})`);
+        glowGrad.addColorStop(0.55, `rgba(232, 82, 26, ${(0.24 * pulse).toFixed(3)})`);
+        glowGrad.addColorStop(1, "rgba(232, 82, 26, 0)");
+        ctx.fillStyle = glowGrad;
+        ctx.fillRect(pit.x - 16, groundY - 52, pit.width + 32, pitDepth + 52);
+
+        // Jagged inner stone drop edges (left & right walls of the chasm)
+        ctx.fillStyle = "#191c2b";
+        ctx.fillRect(pit.x, groundY, 6, pitDepth);
+        ctx.fillRect(pit.x + pit.width - 6, groundY, 6, pitDepth);
+
+        // Hazard warning rim caps (burnt orange-iron rivets on the stone lip)
+        ctx.fillStyle = "#d96b27";
+        ctx.fillRect(pit.x - 5, groundY - 2, 7, 4);
+        ctx.fillRect(pit.x + pit.width - 2, groundY - 2, 7, 4);
+
+        // Subtle animated glowing lava line at the bottom of the pit
+        const lavaY = groundY + pitDepth - 10;
+        ctx.fillStyle = `rgba(255, 206, 98, ${(0.75 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(pit.x + 6, groundY + pitDepth);
+        for (let lx = pit.x + 6; lx <= pit.x + pit.width - 6; lx += 8) {
+          const wave = Math.sin(time * 4.5 + lx * 0.14) * 3;
+          ctx.lineTo(lx, lavaY + wave);
+        }
+        ctx.lineTo(pit.x + pit.width - 6, groundY + pitDepth);
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle downward danger chevrons inside top of shaft
+        const cx = pit.x + pit.width * 0.5;
+        ctx.strokeStyle = `rgba(255, 168, 88, ${(0.3 + 0.25 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        const offset = (time * 18) % 14;
+        for (let c = 0; c < 2; c++) {
+          const cy = groundY + 12 + c * 14 + offset * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(cx - 8, cy - 4);
+          ctx.lineTo(cx, cy + 2);
+          ctx.lineTo(cx + 8, cy - 4);
+          ctx.stroke();
+        }
+      }
+
+      // Rising glowing embers emerging from both pits
+      for (let i = 0; i < this.pitEmbers.length; i++) {
+        const e = this.pitEmbers[i];
+        const ex = e.pit.x + e.xOffset + Math.sin(time * 3 + e.phase) * 5;
+        const ey = groundY + 46 - e.life * 92;
+        const alpha = Math.sin(e.life * Math.PI) * 0.85;
+        ctx.fillStyle = `rgba(255, 198, 92, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(ex, ey, e.size * (1 - e.life * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    _renderSpikes(ctx, time) {
+      const { groundY } = this.arena;
+
+      for (let i = 0; i < this.spikes.length; i++) {
+        const sp = this.spikes[i];
+        const count = sp.count || 4;
+        const slotW = sp.width / count;
+
+        // Subtle pulsing warning glow along base plate
+        const glow = 0.22 + 0.14 * Math.sin(time * 3.8 + i * 2);
+        const under = ctx.createRadialGradient(
+          sp.x + sp.width * 0.5,
+          groundY,
+          4,
+          sp.x + sp.width * 0.5,
+          groundY,
+          sp.width * 0.62
+        );
+        under.addColorStop(0, `rgba(232, 74, 56, ${glow.toFixed(3)})`);
+        under.addColorStop(1, "rgba(232, 74, 56, 0)");
+        ctx.fillStyle = under;
+        ctx.fillRect(sp.x - 10, groundY - 28, sp.width + 20, 34);
+
+        // Drawn razor steel spikes rising from iron base slots
+        for (let k = 0; k < count; k++) {
+          const sx = sp.x + k * slotW;
+          const cx = sx + slotW * 0.5;
+          const tipY = groundY - sp.height;
+          const halfBase = slotW * 0.36;
+
+          // Shaded dark side of spike
+          ctx.fillStyle = "#566078";
+          ctx.beginPath();
+          ctx.moveTo(cx, tipY);
+          ctx.lineTo(cx + halfBase, groundY);
+          ctx.lineTo(cx, groundY);
+          ctx.closePath();
+          ctx.fill();
+
+          // Bright honed steel edge
+          ctx.fillStyle = "#d0d9eb";
+          ctx.beginPath();
+          ctx.moveTo(cx, tipY);
+          ctx.lineTo(cx, groundY);
+          ctx.lineTo(cx - halfBase, groundY);
+          ctx.closePath();
+          ctx.fill();
+
+          // Crimson weathered tip accent
+          ctx.fillStyle = "#b82e3b";
+          ctx.beginPath();
+          ctx.moveTo(cx, tipY);
+          ctx.lineTo(cx + halfBase * 0.38, tipY + 6);
+          ctx.lineTo(cx - halfBase * 0.38, tipY + 6);
+          ctx.closePath();
+          ctx.fill();
+
+          // Metallic outline
+          ctx.strokeStyle = "#181b26";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(cx - halfBase, groundY);
+          ctx.lineTo(cx, tipY);
+          ctx.lineTo(cx + halfBase, groundY);
+          ctx.stroke();
+
+          // Periodic sharp glint on spike tips
+          const glint = Math.sin(time * 3.2 + k * 1.1 + i * 2.3);
+          if (glint > 0.84) {
+            ctx.fillStyle = "rgba(255, 248, 224, 0.9)";
+            ctx.beginPath();
+            ctx.arc(cx - 1, tipY + 2, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Forged iron floor trap grate collar
+        ctx.fillStyle = "#1b1e2b";
+        ctx.fillRect(sp.x - 2, groundY - 2, sp.width + 4, 7);
+        ctx.fillStyle = "#6c7691";
+        ctx.fillRect(sp.x - 2, groundY - 2, sp.width + 4, 2);
+        // Bronze rivets
+        ctx.fillStyle = "#c98f3a";
+        ctx.fillRect(sp.x + 2, groundY + 1, 3, 2);
+        ctx.fillRect(sp.x + sp.width - 5, groundY + 1, 3, 2);
+      }
+    }
+  }
+
+  KK.HazardSystem = HazardSystem;
+})(window);
