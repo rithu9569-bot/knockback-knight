@@ -18,13 +18,37 @@
     return target;
   }
 
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function clampToArenaX(entity, arena) {
+    const halfW = entity.width * 0.5;
+    const minX = arena.left + halfW;
+    const maxX = arena.right - halfW;
+    if (!Number.isFinite(entity.x)) {
+      entity.x = (minX + maxX) * 0.5;
+    }
+    if (entity.x < minX) {
+      entity.x = minX;
+      return -1;
+    }
+    if (entity.x > maxX) {
+      entity.x = maxX;
+      return 1;
+    }
+    return 0;
+  }
+
   /**
    * Central knockback & arena physics resolver.
-   * Handles sword-to-enemy controlled knockback, mass scaling, iron wall-slam
-   * bounces, enemy-to-enemy chain collisions, solid separation, and shield blocks.
+   * Handles mass-scaled knockback impulses, anti-tunneling speed caps,
+   * wall-slam bounces with cooldowns, multi-pass wall-safe separation,
+   * realistic momentum transfer chains, and shield blocks.
    */
   const Physics = {
     rectsOverlap,
+    clampToArenaX,
 
     /**
      * Applies a directional knockback impulse scaled by entity mass.
@@ -33,19 +57,28 @@
       const opts = options || {};
       const mass = Math.max(0.4, entity.mass || 1);
       const scale = 1 / mass;
+      const maxSpeed = 1120;
+      const dir = dirX === 0 ? 1 : Math.sign(dirX);
 
-      entity.vx = dirX * force * scale;
-      entity.vy = -Math.max(0, lift * Math.pow(scale, 0.68));
+      entity.vx = clamp(dir * force * scale, -maxSpeed, maxSpeed);
+      entity.vy = -clamp(lift * Math.pow(scale, 0.68), 0, 760);
       entity.grounded = false;
-      entity.knockbackTimer = Math.max(
-        entity.knockbackTimer || 0,
-        opts.hitstun !== undefined ? opts.hitstun : 0.28 + Math.min(0.42, (force * scale) / 1450)
+      entity.floorBounces = 0;
+      entity.stuckTimer = 0;
+      entity.knockbackTimer = Math.min(
+        0.95,
+        Math.max(
+          entity.knockbackTimer || 0,
+          opts.hitstun !== undefined
+            ? opts.hitstun
+            : 0.28 + Math.min(0.42, (force * scale) / 1450)
+        )
       );
       entity.hitFlashTimer = opts.flash !== undefined ? opts.flash : 0.13;
       entity.scaleX = 0.78;
       entity.scaleY = 1.24;
-      entity.tumbleSpin = dirX * (6 + Math.min(10, (force * scale) / 90));
-      entity.facing = -dirX;
+      entity.tumbleSpin = dir * (6 + Math.min(10, (force * scale) / 90));
+      entity.facing = -dir;
     },
 
     /**
@@ -57,6 +90,20 @@
       const arena = config.arena;
       const halfW = body.width * 0.5;
       const inKnockback = body.knockbackTimer > 0;
+
+      // Finite-number safety guard so entities can never vanish or freeze on NaN
+      if (!Number.isFinite(body.vx)) body.vx = 0;
+      if (!Number.isFinite(body.vy)) body.vy = 0;
+      if (!Number.isFinite(body.x)) body.x = arena.left + arena.width * 0.5;
+      if (!Number.isFinite(body.y)) body.y = arena.groundY;
+
+      if (body.wallSlamCooldown > 0) {
+        body.wallSlamCooldown = Math.max(0, body.wallSlamCooldown - dt);
+      }
+
+      // Clamp max speed to prevent single-frame wall tunneling
+      const maxVx = phys.maxKnockbackSpeed || 1120;
+      body.vx = clamp(body.vx, -maxVx, maxVx);
 
       // Horizontal damping (lower friction during hitstun so enemies skid;
       // voluntary patrol/chase/attack movement preserves AI velocity cleanly).
@@ -72,6 +119,11 @@
         }
       } else {
         body.vx = moveToward(body.vx, 0, phys.airDrag * dt);
+      }
+
+      // Snap tiny residual jitter to exact zero
+      if (Math.abs(body.vx) < (phys.velocityStopEpsilon || 6) && inKnockback) {
+        body.vx = 0;
       }
 
       // Gravity
@@ -91,14 +143,21 @@
 
         body.x = hitLeft ? arena.left + halfW : arena.right - halfW;
 
-        if (inKnockback && impactSpeed >= phys.wallBounceThreshold) {
-          body.vx = bounceDir * impactSpeed * phys.wallRestitution;
+        const canSlam =
+          inKnockback &&
+          impactSpeed >= phys.wallBounceThreshold &&
+          !(body.wallSlamCooldown > 0);
+
+        if (canSlam) {
+          body.wallSlamCooldown = phys.wallSlamCooldown || 0.24;
+          body.vx = bounceDir * Math.max(120, impactSpeed * phys.wallRestitution);
           body.vy = Math.min(body.vy, -phys.wallBounceLift);
           body.grounded = false;
+          body.floorBounces = 0;
           body.scaleX = 0.66;
           body.scaleY = 1.32;
           body.hitFlashTimer = 0.16;
-          body.knockbackTimer = Math.max(body.knockbackTimer, 0.34);
+          body.knockbackTimer = Math.max(body.knockbackTimer, 0.3);
           body.tumbleSpin = bounceDir * 8.5;
 
           const slamDmg = Math.round(
@@ -132,7 +191,7 @@
           if (callbacks && callbacks.onWallSlam) {
             callbacks.onWallSlam(body, slamDmg, impactSpeed);
           }
-        } else {
+        } else if (Math.sign(body.vx) !== bounceDir) {
           body.vx = 0;
         }
       }
@@ -143,12 +202,16 @@
         if (body.vy < 0) body.vy = 0;
       }
 
-      // Floor collision & light tumble bounce
+      // Floor collision & realistic capped tumble bounce
       const wasGrounded = body.grounded;
       if (body.y >= arena.groundY) {
         body.y = arena.groundY;
-        if (!wasGrounded && body.vy > 240 && inKnockback) {
-          body.vy = -body.vy * 0.28;
+        const maxBounces = phys.maxFloorBounces || 2;
+        const bounceCount = body.floorBounces || 0;
+        if (!wasGrounded && body.vy > 240 && inKnockback && bounceCount < maxBounces) {
+          body.vy = -body.vy * (phys.floorBounceRestitution || 0.3);
+          body.vx *= phys.floorBounceFriction || 0.82;
+          body.floorBounces = bounceCount + 1;
           body.scaleX = 1.24;
           body.scaleY = 0.78;
           if (effects) {
@@ -170,6 +233,7 @@
           }
           body.vy = 0;
           body.grounded = true;
+          body.floorBounces = 0;
         }
       } else {
         body.grounded = false;
@@ -268,54 +332,96 @@
     },
 
     /**
-     * Resolves enemy-to-enemy momentum transfer (chain knockback bowling)
-     * plus soft horizontal separation so walking enemies stay readable.
+     * Resolves enemy-to-enemy mass-weighted momentum transfer (chain knockback)
+     * plus multi-pass wall-safe horizontal separation so enemies never stack or
+     * get pinned inside the arena boundary walls.
      */
     resolveEnemyCollisions(enemies, config, effects, callbacks) {
       const phys = config.physics;
+      const arena = config.arena;
+      const passes = phys.separationPasses || 3;
 
+      for (let pass = 0; pass < passes; pass++) {
+        for (let i = 0; i < enemies.length; i++) {
+          const a = enemies[i];
+          if (a.dead || a.dying) continue;
+
+          for (let j = i + 1; j < enemies.length; j++) {
+            const b = enemies[j];
+            if (b.dead || b.dying) continue;
+
+            const boxA = a.getBodyHitbox();
+            const boxB = b.getBodyHitbox();
+            if (!rectsOverlap(boxA, boxB)) continue;
+
+            const dx = b.x - a.x;
+            const dir = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
+            const overlapX = (a.width + b.width) * 0.5 - Math.abs(dx);
+
+            // Wall-aware separation: if one enemy is pinned against a boundary
+            // wall, transfer 100% of the push to the other so nobody clips!
+            if (overlapX > 0) {
+              const aPinnedLeft = a.x - a.width * 0.5 <= arena.left + 0.5 && dir > 0;
+              const aPinnedRight = a.x + a.width * 0.5 >= arena.right - 0.5 && dir < 0;
+              const bPinnedLeft = b.x - b.width * 0.5 <= arena.left + 0.5 && dir < 0;
+              const bPinnedRight = b.x + b.width * 0.5 >= arena.right - 0.5 && dir > 0;
+              const aPinned = aPinnedLeft || aPinnedRight;
+              const bPinned = bPinnedLeft || bPinnedRight;
+
+              if (aPinned && !bPinned) {
+                b.x += dir * overlapX;
+              } else if (bPinned && !aPinned) {
+                a.x -= dir * overlapX;
+              } else {
+                const push = overlapX * 0.5;
+                a.x -= dir * push;
+                b.x += dir * push;
+              }
+
+              clampToArenaX(a, arena);
+              clampToArenaX(b, arena);
+            }
+
+            // Perform chain momentum transfer only on the first relaxation pass
+            if (pass !== 0) continue;
+
+            const aFlying =
+              a.knockbackTimer > 0 && Math.abs(a.vx) >= phys.chainImpactThreshold;
+            const bFlying =
+              b.knockbackTimer > 0 && Math.abs(b.vx) >= phys.chainImpactThreshold;
+
+            if (aFlying && !bFlying && Math.sign(a.vx) === dir) {
+              const massRatio = a.mass / Math.max(0.4, b.mass);
+              const transfer = Math.abs(a.vx) * phys.enemyBounceTransfer * a.mass;
+              this.applyKnockback(b, dir, transfer, 185, { hitstun: 0.34 });
+              // Light slamming heavy bounces back; heavy slamming light plows through!
+              a.vx =
+                massRatio < 0.85
+                  ? -dir * Math.abs(a.vx) * 0.28
+                  : a.vx * clamp(0.32 + massRatio * 0.25, 0.35, 0.72);
+              b.takeDamage(phys.chainDamage);
+              this._triggerChainFx((a.x + b.x) * 0.5, b.y - b.height * 0.55, dir, effects);
+              if (callbacks && callbacks.onChain) callbacks.onChain(a, b);
+            } else if (bFlying && !aFlying && Math.sign(b.vx) === -dir) {
+              const massRatio = b.mass / Math.max(0.4, a.mass);
+              const transfer = Math.abs(b.vx) * phys.enemyBounceTransfer * b.mass;
+              this.applyKnockback(a, -dir, transfer, 185, { hitstun: 0.34 });
+              b.vx =
+                massRatio < 0.85
+                  ? dir * Math.abs(b.vx) * 0.28
+                  : b.vx * clamp(0.32 + massRatio * 0.25, 0.35, 0.72);
+              a.takeDamage(phys.chainDamage);
+              this._triggerChainFx((a.x + b.x) * 0.5, a.y - a.height * 0.55, -dir, effects);
+              if (callbacks && callbacks.onChain) callbacks.onChain(b, a);
+            }
+          }
+        }
+      }
+
+      // Final containment guarantee for every active enemy body
       for (let i = 0; i < enemies.length; i++) {
-        const a = enemies[i];
-        if (a.dead) continue;
-
-        for (let j = i + 1; j < enemies.length; j++) {
-          const b = enemies[j];
-          if (b.dead) continue;
-
-          const boxA = a.getBodyHitbox();
-          const boxB = b.getBodyHitbox();
-          if (!rectsOverlap(boxA, boxB)) continue;
-
-          const dx = b.x - a.x;
-          const dir = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
-          const overlapX = (a.width + b.width) * 0.5 - Math.abs(dx);
-
-          // Separate horizontally so bodies don't stack on top of each other
-          if (overlapX > 0) {
-            const push = overlapX * 0.5;
-            a.x -= dir * push;
-            b.x += dir * push;
-          }
-
-          // Check chain knockback transfer if one enemy is flying fast into the other
-          const aFlying = a.knockbackTimer > 0 && Math.abs(a.vx) >= phys.chainImpactThreshold;
-          const bFlying = b.knockbackTimer > 0 && Math.abs(b.vx) >= phys.chainImpactThreshold;
-
-          if (aFlying && !bFlying && Math.sign(a.vx) === dir) {
-            const force = Math.abs(a.vx) * phys.enemyBounceTransfer * a.mass;
-            this.applyKnockback(b, dir, force, 185, { hitstun: 0.34 });
-            a.vx *= 0.45;
-            b.takeDamage(phys.chainDamage);
-            this._triggerChainFx((a.x + b.x) * 0.5, b.y - b.height * 0.55, dir, effects);
-            if (callbacks && callbacks.onChain) callbacks.onChain(a, b);
-          } else if (bFlying && !aFlying && Math.sign(b.vx) === -dir) {
-            const force = Math.abs(b.vx) * phys.enemyBounceTransfer * b.mass;
-            this.applyKnockback(a, -dir, force, 185, { hitstun: 0.34 });
-            b.vx *= 0.45;
-            a.takeDamage(phys.chainDamage);
-            this._triggerChainFx((a.x + b.x) * 0.5, a.y - a.height * 0.55, -dir, effects);
-            if (callbacks && callbacks.onChain) callbacks.onChain(b, a);
-          }
+        if (!enemies[i].dead) {
+          clampToArenaX(enemies[i], arena);
         }
       }
     },
@@ -466,11 +572,21 @@
             callbacks.onGuardBlock(enemy);
           }
         } else {
-          // Gentle non-overlapping nudge so idle knight doesn't fuse with enemies
+          // Wall-safe separation so neither knight nor enemy gets pushed into a wall
+          const arena = config.arena;
           const overlapX = (knight.width + enemy.width) * 0.5 - Math.abs(enemy.x - knight.x);
           if (overlapX > 0) {
-            enemy.x += dirFromKnight * overlapX * 0.55;
-            knight.x -= dirFromKnight * overlapX * 0.2;
+            const ePinned =
+              (enemy.x - enemy.width * 0.5 <= arena.left + 0.5 && dirFromKnight < 0) ||
+              (enemy.x + enemy.width * 0.5 >= arena.right - 0.5 && dirFromKnight > 0);
+            if (ePinned) {
+              knight.x -= dirFromKnight * overlapX;
+            } else {
+              enemy.x += dirFromKnight * overlapX * 0.65;
+              knight.x -= dirFromKnight * overlapX * 0.35;
+            }
+            clampToArenaX(enemy, arena);
+            clampToArenaX(knight, arena);
           }
         }
       }

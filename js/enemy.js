@@ -107,6 +107,9 @@
 
       this.grounded = y >= this.arena.groundY;
       this.knockbackTimer = 0;
+      this.wallSlamCooldown = 0;
+      this.floorBounces = 0;
+      this.stuckTimer = 0;
       this.hitFlashTimer = 0;
       this.lastHitAttackId = -1;
       this.tumbleAngle = 0;

@@ -309,7 +309,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 7 · Enemy Characters";
+      statusEl.textContent = "Phase 8 · Enemy Knockback Physics";
     }
 
     loop.start();
