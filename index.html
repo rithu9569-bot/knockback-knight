@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Knockback Knight</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="game-shell" aria-label="Knockback Knight game viewport">
+    <div id="game-container" class="game-container">
+      <canvas
+        id="game-canvas"
+        width="960"
+        height="540"
+        aria-label="Knockback Knight game canvas"
+      >
+        Your browser does not support the HTML5 canvas element.
+      </canvas>
+
+      <!-- Overlay container reserved for HUD, menus, and status screens -->
+      <div id="ui-layer" class="ui-layer" aria-hidden="true"></div>
+    </div>
+
+    <footer class="game-meta">
+      <span class="meta-title">Knockback Knight</span>
+      <span class="meta-sep" aria-hidden="true">&middot;</span>
+      <span id="meta-status">Canvas Ready (960 &times; 540)</span>
+    </footer>
+  </main>
+
+  <!-- Scripts loaded in dependency order so index.html works via both file:// and HTTP -->
+  <script src="js/config.js"></script>
+  <script src="js/canvas.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/loop.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
