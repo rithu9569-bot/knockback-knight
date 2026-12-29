@@ -289,6 +289,7 @@
       if (btnEndNext) {
         const showNext = fsm.is("level_completed") || fsm.is("victory");
         btnEndNext.hidden = !showNext;
+        btnEndNext.classList.toggle("is-hidden", !showNext);
         btnEndNext.textContent = fsm.is("victory")
           ? `Endless Level ${timer.level + 1}`
           : `Level ${timer.level + 1}`;
@@ -362,6 +363,7 @@
     if (btnHudMenu) btnHudMenu.addEventListener("click", openMainMenu);
     if (btnEndNext) {
       btnEndNext.addEventListener("click", () => {
+        if (!fsm.is("level_completed") && !fsm.is("victory")) return;
         startLevel(timer.level + 1);
         syncMenuVisibility();
       });
@@ -402,7 +404,7 @@
     // Pointer support: advance on level_completed / victory, restart on game_over, or charge slash
     canvasEl.addEventListener("pointerdown", (event) => {
       if (event.button === 0) {
-        if (fsm.is("level_completed") || fsm.is("victory")) {
+        if ((fsm.is("level_completed") || fsm.is("victory")) && fsm.timeInState > 0.35) {
           startLevel(timer.level + 1);
           return;
         }
@@ -536,8 +538,8 @@
         // Handle Level Completed / Grand Victory progression
         if (fsm.is("level_completed") || fsm.is("victory")) {
           if (
-            this.input.wasPressed("Space") ||
-            this.input.wasPressed("Enter")
+            fsm.timeInState > 0.35 &&
+            (this.input.wasPressed("Space") || this.input.wasPressed("Enter"))
           ) {
             startLevel(timer.level + 1);
           }
@@ -717,8 +719,26 @@
             );
           }
 
+          // Check if knight fell during hazard/enemy collision this frame before awarding level clear
+          if (this.knight.dead && fsm.is("playing")) {
+            timer.pause();
+            fsm.transition("game_over", { reason: "defeat" });
+            if (!defeatHandled) {
+              defeatHandled = true;
+              this.effects.addShake(13);
+              this.effects.addScreenFlash("#ff4238", 0.36);
+              if (KK.audio) KK.audio.playDefeat();
+            }
+          }
+
           // Check Level Completed (Level 1) or Grand Victory (Level 2+)!
-          if (!this.knight.dead && levelKills >= levelTarget && fsm.is("playing")) {
+          if (
+            !this.knight.dead &&
+            this.knight.hp > 0 &&
+            !timer.expired &&
+            levelKills >= levelTarget &&
+            fsm.is("playing")
+          ) {
             timer.pause();
             const nextState = timer.level >= 2 ? "victory" : "level_completed";
             fsm.transition(nextState);
