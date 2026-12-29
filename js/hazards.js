@@ -18,6 +18,7 @@
       this.spec = config.hazards;
       this.pits = [];
       this.spikes = [];
+      this.pendulums = [];
       this.safeSpawns = [];
       this.pitEmbers = [];
       this.time = 0;
@@ -28,6 +29,7 @@
       this.spec = hazardsSpec || this.config.hazards;
       this.pits = this.spec.pits || [];
       this.spikes = this.spec.spikes || [];
+      this.pendulums = this.spec.pendulums || [];
       this.safeSpawns = safeSpawns || [];
       this.pitEmbers = [];
 
@@ -94,7 +96,65 @@
     }
 
     /**
-     * Returns true if an X point is inside any spike bed hitbox.
+     * Returns extension ratio [0..1] and state ("armed" | "warning" | "retracted")
+     * for both static and timed retractable floor spikes.
+     */
+    getSpikeState(spike) {
+      if (!spike.cycle) {
+        return { active: true, warning: false, extension: 1 };
+      }
+      const phaseOffset = (spike.phase || 0) * spike.cycle;
+      const t = ((this.time + phaseOffset) % spike.cycle) / spike.cycle;
+      const armedEnd = spike.armedRatio || 0.52;
+      const warnStart = 0.84;
+
+      if (t < armedEnd) {
+        return { active: true, warning: false, extension: 1 };
+      }
+      if (t < armedEnd + 0.08) {
+        const p = 1 - (t - armedEnd) / 0.08;
+        return { active: p >= 0.65, warning: false, extension: Math.max(0, p) };
+      }
+      if (t >= warnStart) {
+        const pulse = 0.18 + 0.08 * Math.sin(this.time * 22);
+        return { active: false, warning: true, extension: pulse };
+      }
+      return { active: false, warning: false, extension: 0 };
+    }
+
+    /**
+     * Computes live world coordinates for a swinging crypt pendulum mace.
+     */
+    getPendulumPosition(pend) {
+      const angle = Math.sin(this.time * pend.speed) * pend.maxAngle;
+      const x = pend.pivotX + Math.sin(angle) * pend.length;
+      const y = pend.pivotY + Math.cos(angle) * pend.length;
+      return { x, y, angle, radius: pend.radius || 17 };
+    }
+
+    getPendulumOverlap(hitbox) {
+      const overlapFn =
+        (KK.Collision && KK.Collision.aabbOverlap) ||
+        (KK.Physics && KK.Physics.rectsOverlap);
+      for (let i = 0; i < this.pendulums.length; i++) {
+        const pend = this.pendulums[i];
+        const pos = this.getPendulumPosition(pend);
+        const r = pos.radius - 2;
+        const pBox = {
+          x: pos.x - r,
+          y: pos.y - r,
+          width: r * 2,
+          height: r * 2,
+        };
+        if (overlapFn && overlapFn(hitbox, pBox)) {
+          return { pend, pos };
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Returns true if an X point is inside any currently ARMED spike bed hitbox.
      */
     getSpikeOverlap(hitbox) {
       const groundY = this.arena.groundY;
@@ -103,6 +163,9 @@
         (KK.Physics && KK.Physics.rectsOverlap);
       for (let i = 0; i < this.spikes.length; i++) {
         const sp = this.spikes[i];
+        const st = this.getSpikeState(sp);
+        if (!st.active) continue;
+
         const spBox = KK.Collision
           ? KK.Collision.getSpikeBox(sp, groundY)
           : {
@@ -248,6 +311,57 @@
           if (callbacks && callbacks.onHazardKill) {
             callbacks.onHazardKill(enemy, "spikes");
           }
+          continue;
+        }
+
+        // 3. Swinging Crypt Pendulum Crusher — instant defeat when launched/knocked in!
+        const pendHit = this.getPendulumOverlap(enemy.getBodyHitbox());
+        if (pendHit && (enemy.knockbackTimer > 0 || Math.abs(enemy.vx) > 120 || Math.abs(enemy.vy) > 140)) {
+          const { pos } = pendHit;
+          const pushDir = Math.sign(Math.cos(this.time * pendHit.pend.speed)) || 1;
+          enemy.hp = 0;
+          enemy.defeatCause = "pendulum";
+          enemy.hitFlashTimer = 0.22;
+          enemy.dying = true;
+          enemy.deathTimer = 0;
+          enemy.state = "death";
+          enemy.vx = pushDir * 240;
+          enemy.vy = -240;
+          enemy.tumbleSpin = pushDir * 12;
+
+          if (effects) {
+            effects.addHitstop(0.065);
+            effects.addShake(10.5);
+            if (effects.addScreenFlash) effects.addScreenFlash("#d49cff", 0.24);
+            if (effects.spawnImpactLines) {
+              effects.spawnImpactLines(pos.x, pos.y, 10, "#e2bdff", 38);
+            }
+            if (effects.registerCombo) effects.registerCombo(1);
+            effects.spawnRing(pos.x, pos.y, {
+              startR: 8,
+              endR: 60,
+              color: "#d49cff",
+              lineWidth: 5,
+              maxLife: 0.28,
+            });
+            effects.spawnBurst(pos.x, pos.y, 18, {
+              color: "#ffe4a0",
+              spread: Math.PI * 2,
+              speedMin: 130,
+              speedMax: 350,
+              upBias: 80,
+              maxLife: 0.44,
+            });
+            effects.spawnPopup(pos.x, pos.y - 30, "CRUSHED!", {
+              color: "#e2bdff",
+              size: 15,
+              maxLife: 0.9,
+            });
+          }
+          if (KK.audio) KK.audio.playWallSlam(750);
+          if (callbacks && callbacks.onHazardKill) {
+            callbacks.onHazardKill(enemy, "pendulum");
+          }
         }
       }
     }
@@ -323,6 +437,36 @@
             }
           }
         }
+
+        // Swinging Crypt Pendulum contact (guarding deflects safely!)
+        const pendHit = this.getPendulumOverlap(knight.getBodyHitbox());
+        if (pendHit) {
+          const { pend, pos } = pendHit;
+          const pushDir = knight.x >= pos.x ? 1 : -1;
+          if (knight.guarding) {
+            knight.vx = pushDir * 160;
+            knight.invulnTimer = 0.25;
+            if (effects) {
+              effects.addShake(4);
+              effects.spawnPopup(knight.x, knight.y - 68, "PARRIED!", {
+                color: "#c8e6ff",
+                size: 12,
+              });
+            }
+            if (KK.audio) KK.audio.playGuardBlock();
+          } else if (knight.takeDamage(pend.damage || 14, pushDir)) {
+            knight.vy = -260;
+            knight.vx = pushDir * 240;
+            if (effects) {
+              effects.addShake(7.5);
+              effects.spawnPopup(knight.x, knight.y - 72, `-${pend.damage || 14} CRUSH!`, {
+                color: "#ff8c7a",
+                size: 13,
+              });
+            }
+            if (KK.audio) KK.audio.playHurt();
+          }
+        }
       }
     }
 
@@ -333,6 +477,72 @@
     render(ctx, time) {
       this._renderPits(ctx, time);
       this._renderSpikes(ctx, time);
+      this._renderPendulums(ctx);
+    }
+
+    _renderPendulums(ctx) {
+      for (let i = 0; i < this.pendulums.length; i++) {
+        const pend = this.pendulums[i];
+        const pos = this.getPendulumPosition(pend);
+
+        ctx.save();
+        // Faint arc guide showing swing trajectory
+        ctx.strokeStyle = "rgba(217, 168, 255, 0.16)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        ctx.arc(
+          pend.pivotX,
+          pend.pivotY,
+          pend.length,
+          Math.PI * 0.5 - pend.maxAngle,
+          Math.PI * 0.5 + pend.maxAngle
+        );
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Iron ceiling anchor bracket
+        ctx.fillStyle = "#2b3042";
+        ctx.fillRect(pend.pivotX - 10, pend.pivotY - 4, 20, 8);
+        ctx.fillStyle = "#e0a344";
+        ctx.beginPath();
+        ctx.arc(pend.pivotX, pend.pivotY + 2, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Forged iron chain link shaft
+        ctx.strokeStyle = "#5a637d";
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(pend.pivotX, pend.pivotY + 2);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+
+        // Spiked obsidian-iron mace head
+        const r = pos.radius;
+        ctx.fillStyle = "#232736";
+        ctx.beginPath();
+        for (let s = 0; s < 8; s++) {
+          const a = (Math.PI * 2 * s) / 8 + pos.angle;
+          const tip = r + 5;
+          const mid = r - 2;
+          const aNext = a + Math.PI / 8;
+          if (s === 0) ctx.moveTo(pos.x + Math.cos(a) * tip, pos.y + Math.sin(a) * tip);
+          else ctx.lineTo(pos.x + Math.cos(a) * tip, pos.y + Math.sin(a) * tip);
+          ctx.lineTo(pos.x + Math.cos(aNext) * mid, pos.y + Math.sin(aNext) * mid);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#d49cff";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Glowing core eye on mace
+        ctx.fillStyle = "#d9a8ff";
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     _renderPits(ctx, time) {
@@ -423,81 +633,98 @@
 
       for (let i = 0; i < this.spikes.length; i++) {
         const sp = this.spikes[i];
+        const st = this.getSpikeState(sp);
         const count = sp.count || 4;
         const slotW = sp.width / count;
+        const currentH = sp.height * st.extension;
 
-        // Subtle pulsing warning glow along base plate
-        const glow = 0.22 + 0.14 * Math.sin(time * 3.8 + i * 2);
-        const under = ctx.createRadialGradient(
-          sp.x + sp.width * 0.5,
-          groundY,
-          4,
-          sp.x + sp.width * 0.5,
-          groundY,
-          sp.width * 0.62
-        );
-        under.addColorStop(0, `rgba(232, 74, 56, ${glow.toFixed(3)})`);
-        under.addColorStop(1, "rgba(232, 74, 56, 0)");
-        ctx.fillStyle = under;
-        ctx.fillRect(sp.x - 10, groundY - 28, sp.width + 20, 34);
+        // Pulsing warning glow along base plate (amber when about to snap up, red when armed)
+        if (st.active || st.warning) {
+          const glow = st.warning
+            ? 0.35 + 0.25 * Math.sin(time * 22)
+            : 0.22 + 0.14 * Math.sin(time * 3.8 + i * 2);
+          const under = ctx.createRadialGradient(
+            sp.x + sp.width * 0.5,
+            groundY,
+            4,
+            sp.x + sp.width * 0.5,
+            groundY,
+            sp.width * 0.62
+          );
+          under.addColorStop(
+            0,
+            st.warning
+              ? `rgba(255, 178, 66, ${glow.toFixed(3)})`
+              : `rgba(232, 74, 56, ${glow.toFixed(3)})`
+          );
+          under.addColorStop(1, "rgba(232, 74, 56, 0)");
+          ctx.fillStyle = under;
+          ctx.fillRect(sp.x - 10, groundY - 28, sp.width + 20, 34);
+        }
 
-        // Drawn razor steel spikes rising from iron base slots
-        for (let k = 0; k < count; k++) {
-          const sx = sp.x + k * slotW;
-          const cx = sx + slotW * 0.5;
-          const tipY = groundY - sp.height;
-          const halfBase = slotW * 0.36;
+        // Drawn razor steel spikes rising from iron base slots (scales cleanly with extension)
+        if (currentH > 1) {
+          for (let k = 0; k < count; k++) {
+            const sx = sp.x + k * slotW;
+            const cx = sx + slotW * 0.5;
+            const tipY = groundY - currentH;
+            const halfBase = slotW * 0.36;
 
-          // Shaded dark side of spike
-          ctx.fillStyle = "#566078";
-          ctx.beginPath();
-          ctx.moveTo(cx, tipY);
-          ctx.lineTo(cx + halfBase, groundY);
-          ctx.lineTo(cx, groundY);
-          ctx.closePath();
-          ctx.fill();
-
-          // Bright honed steel edge
-          ctx.fillStyle = "#d0d9eb";
-          ctx.beginPath();
-          ctx.moveTo(cx, tipY);
-          ctx.lineTo(cx, groundY);
-          ctx.lineTo(cx - halfBase, groundY);
-          ctx.closePath();
-          ctx.fill();
-
-          // Crimson weathered tip accent
-          ctx.fillStyle = "#b82e3b";
-          ctx.beginPath();
-          ctx.moveTo(cx, tipY);
-          ctx.lineTo(cx + halfBase * 0.38, tipY + 6);
-          ctx.lineTo(cx - halfBase * 0.38, tipY + 6);
-          ctx.closePath();
-          ctx.fill();
-
-          // Metallic outline
-          ctx.strokeStyle = "#181b26";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(cx - halfBase, groundY);
-          ctx.lineTo(cx, tipY);
-          ctx.lineTo(cx + halfBase, groundY);
-          ctx.stroke();
-
-          // Periodic sharp glint on spike tips
-          const glint = Math.sin(time * 3.2 + k * 1.1 + i * 2.3);
-          if (glint > 0.84) {
-            ctx.fillStyle = "rgba(255, 248, 224, 0.9)";
+            // Shaded dark side of spike
+            ctx.fillStyle = "#566078";
             ctx.beginPath();
-            ctx.arc(cx - 1, tipY + 2, 2.1, 0, Math.PI * 2);
+            ctx.moveTo(cx, tipY);
+            ctx.lineTo(cx + halfBase, groundY);
+            ctx.lineTo(cx, groundY);
+            ctx.closePath();
             ctx.fill();
+
+            // Bright honed steel edge
+            ctx.fillStyle = "#d0d9eb";
+            ctx.beginPath();
+            ctx.moveTo(cx, tipY);
+            ctx.lineTo(cx, groundY);
+            ctx.lineTo(cx - halfBase, groundY);
+            ctx.closePath();
+            ctx.fill();
+
+            if (st.active) {
+              // Crimson weathered tip accent
+              ctx.fillStyle = "#b82e3b";
+              ctx.beginPath();
+              ctx.moveTo(cx, tipY);
+              ctx.lineTo(cx + halfBase * 0.38, tipY + 6);
+              ctx.lineTo(cx - halfBase * 0.38, tipY + 6);
+              ctx.closePath();
+              ctx.fill();
+            }
+
+            // Metallic outline
+            ctx.strokeStyle = "#181b26";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(cx - halfBase, groundY);
+            ctx.lineTo(cx, tipY);
+            ctx.lineTo(cx + halfBase, groundY);
+            ctx.stroke();
+
+            // Periodic sharp glint on active spike tips
+            if (st.active) {
+              const glint = Math.sin(time * 3.2 + k * 1.1 + i * 2.3);
+              if (glint > 0.84) {
+                ctx.fillStyle = "rgba(255, 248, 224, 0.9)";
+                ctx.beginPath();
+                ctx.arc(cx - 1, tipY + 2, 2.1, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
           }
         }
 
         // Forged iron floor trap grate collar
-        ctx.fillStyle = "#1b1e2b";
+        ctx.fillStyle = st.warning ? "#4a271c" : "#1b1e2b";
         ctx.fillRect(sp.x - 2, groundY - 2, sp.width + 4, 7);
-        ctx.fillStyle = "#6c7691";
+        ctx.fillStyle = st.warning ? "#ffaa4a" : st.active ? "#6c7691" : "#3a4054";
         ctx.fillRect(sp.x - 2, groundY - 2, sp.width + 4, 2);
         // Bronze rivets
         ctx.fillStyle = "#c98f3a";

@@ -200,9 +200,22 @@
         ctx.strokeStyle = "rgba(255, 86, 86, 0.95)";
         ctx.fillStyle = "rgba(255, 86, 86, 0.2)";
         for (let i = 0; i < hazards.spikes.length; i++) {
-          const b = this.getSpikeBox(hazards.spikes[i], arena.groundY);
+          const sp = hazards.spikes[i];
+          const st = hazards.getSpikeState ? hazards.getSpikeState(sp) : { active: true };
+          if (!st.active) continue;
+          const b = this.getSpikeBox(sp, arena.groundY);
           ctx.fillRect(b.x, b.y, b.width, b.height);
           ctx.strokeRect(b.x, b.y, b.width, b.height);
+        }
+        if (hazards.pendulums) {
+          ctx.strokeStyle = "rgba(217, 168, 255, 0.95)";
+          ctx.fillStyle = "rgba(217, 168, 255, 0.22)";
+          for (let i = 0; i < hazards.pendulums.length; i++) {
+            const pos = hazards.getPendulumPosition(hazards.pendulums[i]);
+            const r = pos.radius - 2;
+            ctx.fillRect(pos.x - r, pos.y - r, r * 2, r * 2);
+            ctx.strokeRect(pos.x - r, pos.y - r, r * 2, r * 2);
+          }
         }
       }
 

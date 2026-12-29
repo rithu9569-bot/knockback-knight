@@ -94,9 +94,39 @@
         ]),
         spikes: Object.freeze([
           Object.freeze({ id: "spikes-far-left", x: 112, width: 64, height: 18, count: 4 }),
-          Object.freeze({ id: "spikes-mid-left", x: 352, width: 56, height: 18, count: 4 }),
-          Object.freeze({ id: "spikes-mid-right", x: 552, width: 56, height: 18, count: 4 }),
+          Object.freeze({
+            id: "spikes-mid-left",
+            x: 352,
+            width: 56,
+            height: 18,
+            count: 4,
+            cycle: 4.4,
+            phase: 0,
+            armedRatio: 0.52,
+          }),
+          Object.freeze({
+            id: "spikes-mid-right",
+            x: 552,
+            width: 56,
+            height: 18,
+            count: 4,
+            cycle: 4.4,
+            phase: 0.5,
+            armedRatio: 0.52,
+          }),
           Object.freeze({ id: "spikes-far-right", x: 784, width: 64, height: 18, count: 4 }),
+        ]),
+        pendulums: Object.freeze([
+          Object.freeze({
+            id: "pendulum-center",
+            pivotX: 480,
+            pivotY: 68,
+            length: 178,
+            radius: 17,
+            maxAngle: 0.78,
+            speed: 1.85,
+            damage: 14,
+          }),
         ]),
         platforms: Object.freeze([
           // Center bridge spans above the central pit + flanking upper terraces
@@ -211,6 +241,7 @@
       hazardBonus: Object.freeze({
         spikes: 250,
         pit: 300,
+        pendulum: 275,
       }),
       wallSlamHit: 50,
       wallSlamKO: 120,

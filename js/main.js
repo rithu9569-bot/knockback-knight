@@ -107,6 +107,7 @@
       CONFIG.hazards = Object.assign({}, CONFIG.hazards, {
         pits: spec.pits,
         spikes: spec.spikes,
+        pendulums: spec.pendulums || [],
       });
 
       scene.setTheme(spec.theme);
@@ -828,7 +829,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 19 · Level 2 Arena";
+      statusEl.textContent = "Phase 20 · Competing Hazards";
     }
 
     loop.start();
