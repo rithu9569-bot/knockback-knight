@@ -1,0 +1,362 @@
+(function (global) {
+  "use strict";
+
+  const KK = (global.KnockbackKnight = global.KnockbackKnight || {});
+
+  function rectsOverlap(a, b) {
+    return (
+      a.x < b.x + b.width &&
+      a.x + a.width > b.x &&
+      a.y < b.y + b.height &&
+      a.y + a.height > b.y
+    );
+  }
+
+  function moveToward(current, target, maxDelta) {
+    if (current < target) return Math.min(current + maxDelta, target);
+    if (current > target) return Math.max(current - maxDelta, target);
+    return target;
+  }
+
+  /**
+   * Central knockback & arena physics resolver.
+   * Handles sword-to-enemy controlled knockback, mass scaling, iron wall-slam
+   * bounces, enemy-to-enemy chain collisions, solid separation, and shield blocks.
+   */
+  const Physics = {
+    rectsOverlap,
+
+    /**
+     * Applies a directional knockback impulse scaled by entity mass.
+     */
+    applyKnockback(entity, dirX, force, lift, options) {
+      const opts = options || {};
+      const mass = Math.max(0.4, entity.mass || 1);
+      const scale = 1 / mass;
+
+      entity.vx = dirX * force * scale;
+      entity.vy = -Math.max(0, lift * Math.pow(scale, 0.68));
+      entity.grounded = false;
+      entity.knockbackTimer = Math.max(
+        entity.knockbackTimer || 0,
+        opts.hitstun !== undefined ? opts.hitstun : 0.28 + Math.min(0.42, (force * scale) / 1450)
+      );
+      entity.hitFlashTimer = opts.flash !== undefined ? opts.flash : 0.13;
+      entity.scaleX = 0.78;
+      entity.scaleY = 1.24;
+      entity.tumbleSpin = dirX * (6 + Math.min(10, (force * scale) / 90));
+      entity.facing = -dirX;
+    },
+
+    /**
+     * Integrates a physical enemy body against gravity, friction, and exact
+     * arena wall/floor boundaries (including high-velocity iron wall slams).
+     */
+    stepBody(body, dt, config, effects, callbacks) {
+      const phys = config.physics;
+      const arena = config.arena;
+      const halfW = body.width * 0.5;
+      const inKnockback = body.knockbackTimer > 0;
+
+      // Horizontal damping (lower friction during hitstun so enemies skid!)
+      if (body.grounded) {
+        const friction = inKnockback ? phys.hitstunFriction : phys.normalFriction;
+        body.vx = moveToward(body.vx, 0, friction * dt);
+      } else {
+        body.vx = moveToward(body.vx, 0, phys.airDrag * dt);
+      }
+
+      // Gravity
+      body.vy = Math.min(phys.maxFallSpeed, body.vy + phys.gravity * dt);
+
+      // Integrate position
+      body.x += body.vx * dt;
+      body.y += body.vy * dt;
+
+      // Left / Right arena wall collision & iron bumper bounce
+      const hitLeft = body.x - halfW < arena.left;
+      const hitRight = body.x + halfW > arena.right;
+      if (hitLeft || hitRight) {
+        const impactSpeed = Math.abs(body.vx);
+        const wallX = hitLeft ? arena.left : arena.right;
+        const bounceDir = hitLeft ? 1 : -1;
+
+        body.x = hitLeft ? arena.left + halfW : arena.right - halfW;
+
+        if (inKnockback && impactSpeed >= phys.wallBounceThreshold) {
+          body.vx = bounceDir * impactSpeed * phys.wallRestitution;
+          body.vy = Math.min(body.vy, -phys.wallBounceLift);
+          body.grounded = false;
+          body.scaleX = 0.66;
+          body.scaleY = 1.32;
+          body.hitFlashTimer = 0.16;
+          body.knockbackTimer = Math.max(body.knockbackTimer, 0.34);
+          body.tumbleSpin = bounceDir * 8.5;
+
+          const slamDmg = Math.round(
+            phys.wallSlamDamage * Math.min(1.6, impactSpeed / 360)
+          );
+          if (effects) {
+            effects.addHitstop(phys.hitstopWall);
+            effects.addShake(Math.min(11, 5 + impactSpeed * 0.01));
+            effects.spawnRing(wallX, body.y - body.height * 0.5, {
+              startR: 6,
+              endR: 52,
+              color: "#f5c267",
+              lineWidth: 5,
+              squashX: 0.45,
+              squashY: 1.15,
+              maxLife: 0.28,
+            });
+            effects.spawnBurst(wallX + bounceDir * 4, body.y - body.height * 0.5, 14, {
+              color: "#ffe099",
+              dirX: bounceDir,
+              spread: 1.7,
+              speedMin: 120,
+              speedMax: 340,
+              upBias: 60,
+            });
+            effects.spawnPopup(wallX + bounceDir * 48, body.y - body.height - 14, "WALL SLAM!", {
+              color: "#ffb65c",
+              size: 13,
+            });
+          }
+          if (callbacks && callbacks.onWallSlam) {
+            callbacks.onWallSlam(body, slamDmg, impactSpeed);
+          }
+        } else {
+          body.vx = 0;
+        }
+      }
+
+      // Ceiling bound
+      if (body.y - body.height < arena.top) {
+        body.y = arena.top + body.height;
+        if (body.vy < 0) body.vy = 0;
+      }
+
+      // Floor collision & light tumble bounce
+      const wasGrounded = body.grounded;
+      if (body.y >= arena.groundY) {
+        body.y = arena.groundY;
+        if (!wasGrounded && body.vy > 240 && inKnockback) {
+          body.vy = -body.vy * 0.28;
+          body.scaleX = 1.24;
+          body.scaleY = 0.78;
+          if (effects) {
+            effects.spawnBurst(body.x, arena.groundY - 2, 6, {
+              kind: "dust",
+              color: "#bdb4a4",
+              speedMin: 40,
+              speedMax: 110,
+              sizeMin: 3,
+              sizeMax: 6,
+              gravity: -40,
+              maxLife: 0.34,
+            });
+          }
+        } else {
+          if (!wasGrounded && body.vy > 160) {
+            body.scaleX = 1.18;
+            body.scaleY = 0.84;
+          }
+          body.vy = 0;
+          body.grounded = true;
+        }
+      } else {
+        body.grounded = false;
+      }
+    },
+
+    /**
+     * Checks the knight's active sword hitbox against all living enemies,
+     * ensuring each enemy is struck at most once per swing ID.
+     */
+    resolveKnightAttack(knight, enemies, config, effects, callbacks) {
+      const hitbox = knight.getAttackHitbox();
+      if (!hitbox) return;
+
+      const phys = config.physics;
+
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (enemy.dead || enemy.lastHitAttackId === hitbox.attackId) continue;
+
+        if (rectsOverlap(hitbox, enemy.getBodyHitbox())) {
+          enemy.lastHitAttackId = hitbox.attackId;
+
+          const dirX = hitbox.facing;
+          this.applyKnockback(enemy, dirX, hitbox.knockbackForce, hitbox.liftForce);
+
+          const isCharged = hitbox.isCharged;
+          enemy.takeDamage(hitbox.damage);
+
+          const contactX = enemy.x - dirX * (enemy.width * 0.35);
+          const contactY = enemy.y - enemy.height * 0.55;
+
+          if (effects) {
+            effects.addHitstop(isCharged ? phys.hitstopHeavy : phys.hitstopLight);
+            effects.addShake(isCharged ? 10 : 5.5);
+            effects.spawnRing(contactX, contactY, {
+              startR: 6,
+              endR: isCharged ? 66 : 42,
+              color: isCharged ? "#fff0b3" : "#f5c267",
+              lineWidth: isCharged ? 6 : 4,
+              maxLife: isCharged ? 0.28 : 0.2,
+            });
+            effects.spawnBurst(contactX, contactY, isCharged ? 18 : 10, {
+              color: isCharged ? "#fff0b3" : "#ffcf6e",
+              dirX,
+              spread: 1.5,
+              speedMin: isCharged ? 150 : 100,
+              speedMax: isCharged ? 390 : 270,
+              upBias: 50,
+            });
+            const label = isCharged
+              ? `HEAVY PUSH! x${(1 + hitbox.chargeRatio * 0.85).toFixed(1)}`
+              : "PUSH!";
+            effects.spawnPopup(enemy.x, enemy.y - enemy.height - 14, label, {
+              color: isCharged ? "#fff0b3" : "#f7d58b",
+              size: isCharged ? 14 : 12,
+            });
+          }
+
+          if (callbacks && callbacks.onHit) {
+            callbacks.onHit(enemy, hitbox);
+          }
+        }
+      }
+    },
+
+    /**
+     * Resolves enemy-to-enemy momentum transfer (chain knockback bowling)
+     * plus soft horizontal separation so walking enemies stay readable.
+     */
+    resolveEnemyCollisions(enemies, config, effects, callbacks) {
+      const phys = config.physics;
+
+      for (let i = 0; i < enemies.length; i++) {
+        const a = enemies[i];
+        if (a.dead) continue;
+
+        for (let j = i + 1; j < enemies.length; j++) {
+          const b = enemies[j];
+          if (b.dead) continue;
+
+          const boxA = a.getBodyHitbox();
+          const boxB = b.getBodyHitbox();
+          if (!rectsOverlap(boxA, boxB)) continue;
+
+          const dx = b.x - a.x;
+          const dir = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
+          const overlapX = (a.width + b.width) * 0.5 - Math.abs(dx);
+
+          // Separate horizontally so bodies don't stack on top of each other
+          if (overlapX > 0) {
+            const push = overlapX * 0.5;
+            a.x -= dir * push;
+            b.x += dir * push;
+          }
+
+          // Check chain knockback transfer if one enemy is flying fast into the other
+          const aFlying = a.knockbackTimer > 0 && Math.abs(a.vx) >= phys.chainImpactThreshold;
+          const bFlying = b.knockbackTimer > 0 && Math.abs(b.vx) >= phys.chainImpactThreshold;
+
+          if (aFlying && !bFlying && Math.sign(a.vx) === dir) {
+            const force = Math.abs(a.vx) * phys.enemyBounceTransfer * a.mass;
+            this.applyKnockback(b, dir, force, 185, { hitstun: 0.34 });
+            a.vx *= 0.45;
+            b.takeDamage(phys.chainDamage);
+            this._triggerChainFx((a.x + b.x) * 0.5, b.y - b.height * 0.55, dir, effects);
+            if (callbacks && callbacks.onChain) callbacks.onChain(a, b);
+          } else if (bFlying && !aFlying && Math.sign(b.vx) === -dir) {
+            const force = Math.abs(b.vx) * phys.enemyBounceTransfer * b.mass;
+            this.applyKnockback(a, -dir, force, 185, { hitstun: 0.34 });
+            b.vx *= 0.45;
+            a.takeDamage(phys.chainDamage);
+            this._triggerChainFx((a.x + b.x) * 0.5, a.y - a.height * 0.55, -dir, effects);
+            if (callbacks && callbacks.onChain) callbacks.onChain(b, a);
+          }
+        }
+      }
+    },
+
+    _triggerChainFx(x, y, dirX, effects) {
+      if (!effects) return;
+      effects.addShake(5);
+      effects.spawnRing(x, y, {
+        startR: 4,
+        endR: 38,
+        color: "#ffd98a",
+        lineWidth: 3.5,
+        maxLife: 0.2,
+      });
+      effects.spawnBurst(x, y, 8, {
+        color: "#ffe49e",
+        dirX,
+        spread: 2.2,
+        speedMin: 80,
+        speedMax: 220,
+      });
+      effects.spawnPopup(x, y - 34, "CHAIN!", { color: "#ffe49e", size: 12 });
+    },
+
+    /**
+     * Resolves enemy contact against the knight (deflecting & pushing enemies
+     * back when the knight holds Shield Guard with K/Shift).
+     */
+    resolveEnemyVsKnight(knight, enemies, config, effects, callbacks) {
+      const phys = config.physics;
+      const knightBox = knight.getBodyHitbox();
+
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (enemy.dead || enemy.knockbackTimer > 0) continue;
+
+        if (!rectsOverlap(knightBox, enemy.getBodyHitbox())) continue;
+
+        const dirFromKnight = enemy.x >= knight.x ? 1 : -1;
+
+        if (knight.guarding) {
+          this.applyKnockback(enemy, dirFromKnight, phys.guardCounterKnockback, 160, {
+            hitstun: 0.32,
+          });
+          knight.vx = -dirFromKnight * 95;
+          if (effects) {
+            effects.addHitstop(0.036);
+            effects.addShake(4.2);
+            const sx = knight.x + knight.facing * 20;
+            const sy = knight.y - 34;
+            effects.spawnRing(sx, sy, {
+              startR: 6,
+              endR: 36,
+              color: "#fff0b3",
+              lineWidth: 4,
+              maxLife: 0.18,
+            });
+            effects.spawnBurst(sx, sy, 9, {
+              color: "#ffe296",
+              dirX: dirFromKnight,
+              spread: 1.6,
+              speedMin: 90,
+              speedMax: 220,
+            });
+            effects.spawnPopup(sx, sy - 28, "BLOCKED!", { color: "#c8e0ff", size: 12 });
+          }
+          if (callbacks && callbacks.onGuardBlock) {
+            callbacks.onGuardBlock(enemy);
+          }
+        } else {
+          // Gentle non-overlapping nudge so idle knight doesn't fuse with enemies
+          const overlapX = (knight.width + enemy.width) * 0.5 - Math.abs(enemy.x - knight.x);
+          if (overlapX > 0) {
+            enemy.x += dirFromKnight * overlapX * 0.55;
+            knight.x -= dirFromKnight * overlapX * 0.2;
+          }
+        }
+      }
+    },
+  };
+
+  KK.Physics = Physics;
+})(window);

@@ -172,6 +172,14 @@
       return this.wasAnyPressed(ATTACK_CODES);
     }
 
+    isAttackDown() {
+      return this.isAnyDown(ATTACK_CODES);
+    }
+
+    isAttackReleased() {
+      return this.wasAnyReleased(ATTACK_CODES);
+    }
+
     isGuardDown() {
       return this.isAnyDown(GUARD_CODES);
     }

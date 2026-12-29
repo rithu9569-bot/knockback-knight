@@ -59,13 +59,16 @@
       this.scaleY = 1;
       this.landTimer = 0;
 
-      // Sword attack state (windup -> active -> recovery)
+      // Sword attack state (optional hold-to-charge -> windup -> active -> recovery)
       this.attackTimer = 0;
       this.attackPhase = "none";
       this.attackCooldown = 0;
       this.attackBufferTimer = 0;
       this.attackId = 0;
       this.attackTriggeredBurst = false;
+      this.chargeTime = 0;
+      this.chargeRatio = 0;
+      this.pointerAttackHeld = false;
 
       // Shield guard flag
       this.guarding = false;
@@ -99,6 +102,9 @@
       this.attackPhase = "none";
       this.attackCooldown = 0;
       this.attackBufferTimer = 0;
+      this.chargeTime = 0;
+      this.chargeRatio = 0;
+      this.pointerAttackHeld = false;
       this.guarding = false;
       this.fastFalling = false;
       this.particles.length = 0;
@@ -117,24 +123,30 @@
 
     /**
      * Returns the active knockback sword hitbox in arena coordinates,
-     * or null when the blade is not in its active swing frames.
+     * scaled by controlled charge power when held before releasing.
      */
     getAttackHitbox() {
       if (this.attackPhase !== "active") {
         return null;
       }
 
-      const range = this.spec.attackRange;
-      const h = this.spec.attackHeight;
+      const isCharged = this.chargeRatio >= this.spec.attackChargeMinBonus;
+      const mult = 1 + this.chargeRatio * (this.spec.knockbackMaxMultiplier - 1);
+      const range = this.spec.attackRange + this.chargeRatio * 20;
+      const h = this.spec.attackHeight + this.chargeRatio * 10;
       const x = this.facing === 1 ? this.x + 8 : this.x - 8 - range;
-      const y = this.y - this.height + 6;
+      const y = this.y - this.height + 4 - this.chargeRatio * 6;
       return {
         x,
         y,
         width: range,
         height: h,
         facing: this.facing,
-        knockbackForce: this.spec.knockbackForce,
+        knockbackForce: this.spec.knockbackForce * mult,
+        liftForce: this.spec.knockbackLift * (0.9 + this.chargeRatio * 0.45),
+        damage: Math.round(this.spec.knockbackDamage * (1 + this.chargeRatio * 0.65)),
+        chargeRatio: this.chargeRatio,
+        isCharged,
         attackId: this.attackId,
       };
     }
@@ -150,10 +162,16 @@
 
     getStateLabel() {
       if (this.state === "attack") {
+        if (this.attackPhase === "charge") {
+          const pct = Math.round(this.chargeRatio * 100);
+          return pct > 10 ? `Charge ${pct}%` : "Charge";
+        }
         return this.attackPhase === "windup"
           ? "Wind-Up"
           : this.attackPhase === "active"
-            ? "Slash!"
+            ? this.chargeRatio >= this.spec.attackChargeMinBonus
+              ? "Heavy Push!"
+              : "Push!"
             : "Recover";
       }
       if (this.state === "guard") return "Guard";
@@ -204,13 +222,20 @@
         this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
       }
 
-      // Attack input buffer
+      // Attack input buffer (supports instant tap or hold-to-charge push)
       const attackPressed =
         typeof input.isAttackPressed === "function"
           ? input.isAttackPressed()
           : input.wasPressed("KeyJ") ||
             input.wasPressed("KeyF") ||
             input.wasPressed("Enter");
+      const attackHeld =
+        this.pointerAttackHeld ||
+        (typeof input.isAttackDown === "function"
+          ? input.isAttackDown()
+          : input.isDown("KeyJ") ||
+            input.isDown("KeyF") ||
+            input.isDown("Enter"));
       if (attackPressed) {
         this.triggerAttack();
       } else {
@@ -240,12 +265,14 @@
         this.skidCooldown = Math.max(0, this.skidCooldown - dt);
       }
 
-      // Start sword attack if buffered and available
+      // Start controlled knockback attack (instant release on tap, charge while held)
       const isAttacking = this.attackPhase !== "none";
       if (!isAttacking && this.attackCooldown <= 0 && this.attackBufferTimer > 0) {
         this.attackBufferTimer = 0;
         this.attackTimer = 0;
-        this.attackPhase = "windup";
+        this.chargeTime = 0;
+        this.chargeRatio = 0;
+        this.attackPhase = attackHeld ? "charge" : "windup";
         this.attackId += 1;
         this.attackTriggeredBurst = false;
         this.guarding = false;
@@ -255,7 +282,31 @@
       }
 
       // Advance active attack phases
-      if (this.attackPhase !== "none") {
+      if (this.attackPhase === "charge") {
+        if (moveDir !== 0) {
+          this.facing = moveDir;
+        }
+        if (attackHeld) {
+          this.chargeTime = Math.min(
+            this.spec.attackChargeMaxTime,
+            this.chargeTime + dt
+          );
+          // Brief grace window so quick taps stay at 0% (normal fast push)
+          const effective = Math.max(0, this.chargeTime - 0.12);
+          this.chargeRatio = clamp(
+            effective / (this.spec.attackChargeMaxTime - 0.12),
+            0,
+            1
+          );
+          if (this.chargeTime > 0.15 && Math.random() < 0.4) {
+            this._spawnChargeSpark();
+          }
+        } else {
+          // Released -> unleash the knockback cleave immediately!
+          this.attackPhase = "windup";
+          this.attackTimer = 0;
+        }
+      } else if (this.attackPhase !== "none") {
         this.attackTimer += dt;
         const tWindup = this.spec.attackWindup;
         const tActiveEnd = tWindup + this.spec.attackActive;
@@ -267,16 +318,20 @@
           this.attackPhase = "active";
           if (!this.attackTriggeredBurst) {
             this.attackTriggeredBurst = true;
-            // Subtle forward lunge on cleave release
-            this.vx = this.facing * this.spec.attackLungeSpeed;
-            this.scaleX = 1.12;
-            this.scaleY = 0.91;
+            // Subtle forward lunge scaled by charge ratio
+            this.vx =
+              this.facing *
+              this.spec.attackLungeSpeed *
+              (1 + this.chargeRatio * 0.55);
+            this.scaleX = 1.12 + this.chargeRatio * 0.08;
+            this.scaleY = 0.91 - this.chargeRatio * 0.06;
             this._spawnSlashSparks();
           }
         } else if (this.attackTimer < tTotal) {
           this.attackPhase = "recovery";
         } else {
           this.attackPhase = "none";
+          this.chargeRatio = 0;
           this.attackCooldown = this.spec.attackCooldown;
         }
       }
@@ -457,6 +512,20 @@
       }
     }
 
+    _spawnChargeSpark() {
+      const side = Math.random() > 0.5 ? 1 : -1;
+      this.particles.push({
+        kind: "spark",
+        x: this.x - this.facing * 12 + side * (10 + Math.random() * 14),
+        y: this.y - 26 - Math.random() * 34,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -55 - Math.random() * 65,
+        size: 1.6 + this.chargeRatio * 2.2,
+        life: 0,
+        maxLife: 0.22 + Math.random() * 0.12,
+      });
+    }
+
     _spawnSlashSparks() {
       const originX = this.x + this.facing * 42;
       const originY = this.y - 38;
@@ -532,8 +601,10 @@
       // 2. Back leg & greave
       this._drawLeg(ctx, pose.backLegX, pose.backLegLift, pose.backLegRot, true);
 
-      // 3. Back arm & broadsword (drawn before body during windup, or front during slash)
-      const swordBehind = this.state === "attack" && this.attackPhase === "windup";
+      // 3. Back arm & broadsword (drawn before body during charge/windup)
+      const swordBehind =
+        this.state === "attack" &&
+        (this.attackPhase === "charge" || this.attackPhase === "windup");
       if (swordBehind) {
         this._drawSwordArm(ctx, pose);
       }
@@ -558,11 +629,19 @@
       // 9. Sweeping crescent knockback slash arc during active swing
       if (this.state === "attack" && this.attackPhase === "active") {
         this._drawSlashArc(ctx);
-      } else if (this.state === "attack" && this.attackPhase === "windup") {
+      } else if (
+        this.state === "attack" &&
+        (this.attackPhase === "windup" || this.attackPhase === "charge")
+      ) {
         this._drawWindupGlint(ctx);
       }
 
       ctx.restore();
+
+      // Diegetic charge bar beneath the knight while charging controlled push
+      if (this.attackPhase === "charge" && this.chargeTime > 0.12) {
+        this._drawChargeBar(ctx);
+      }
 
       // Draw crisp gold slash sparks above character
       this._renderParticles(ctx, "spark");
@@ -677,7 +756,20 @@
         const a = this.spec.attackActive;
         const r = this.spec.attackRecovery;
 
-        if (this.attackPhase === "windup") {
+        if (this.attackPhase === "charge") {
+          const p = this.chargeRatio;
+          const shake = p > 0.35 ? Math.sin(this.animTime * 48) * 1.4 * p : 0;
+          pose.bodyLean = -0.18 - 0.14 * p;
+          pose.bodyBob = 3 + 4 * p;
+          pose.frontLegX = 11;
+          pose.backLegX = -13;
+          pose.swordX = -8 - 5 * p + shake;
+          pose.swordY = -42 - 4 * p;
+          pose.swordAngle = -2.15 - 0.35 * p;
+          pose.shieldX = 5;
+          pose.shieldY = -32;
+          pose.plumeWave = -6 - 5 * p;
+        } else if (this.attackPhase === "windup") {
           const p = easeOutCubic(clamp(this.attackTimer / w, 0, 1));
           pose.bodyLean = -0.24 * p;
           pose.bodyBob = 2 * p;
@@ -1101,15 +1193,34 @@
       ctx.restore();
     }
 
+    _drawChargeBar(ctx) {
+      const barW = 48;
+      const barH = 5;
+      const x = this.x - barW * 0.5;
+      const y = this.y + 8;
+      ctx.save();
+      ctx.fillStyle = "rgba(10, 12, 20, 0.8)";
+      ctx.fillRect(x - 1, y - 1, barW + 2, barH + 2);
+      const fillGrad = ctx.createLinearGradient(x, y, x + barW, y);
+      fillGrad.addColorStop(0, "#e0a344");
+      fillGrad.addColorStop(1, "#fff2bd");
+      ctx.fillStyle = fillGrad;
+      ctx.fillRect(x, y, barW * this.chargeRatio, barH);
+      ctx.restore();
+    }
+
     _drawWindupGlint(ctx) {
-      const p = clamp(this.attackTimer / this.spec.attackWindup, 0, 1);
+      const p =
+        this.attackPhase === "charge"
+          ? Math.max(0.25, this.chargeRatio)
+          : clamp(this.attackTimer / this.spec.attackWindup, 0, 1);
       const gx = -12;
       const gy = -66;
-      const r = 6 + p * 6;
+      const r = 6 + p * 10;
       ctx.save();
       ctx.translate(gx, gy);
       ctx.strokeStyle = `rgba(255, 232, 160, ${(0.85 * p).toFixed(3)})`;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2 + this.chargeRatio;
       ctx.beginPath();
       ctx.moveTo(-r, 0);
       ctx.lineTo(r, 0);
@@ -1123,6 +1234,7 @@
       const w = this.spec.attackWindup;
       const p = clamp((this.attackTimer - w) / this.spec.attackActive, 0, 1);
       const alpha = Math.max(0, 1 - p * 0.72);
+      const boost = this.chargeRatio * 18;
       const startAngle = -1.65;
       const endAngle = -1.65 + 2.25 * Math.min(1, p * 1.15 + 0.15);
 
@@ -1130,18 +1242,18 @@
       ctx.translate(16, -34);
 
       // Outer golden shockwave crescent
-      ctx.strokeStyle = `rgba(247, 192, 84, ${(alpha * 0.82).toFixed(3)})`;
-      ctx.lineWidth = 18 * (1 - p * 0.45);
+      ctx.strokeStyle = `rgba(247, 192, 84, ${(alpha * (0.82 + this.chargeRatio * 0.15)).toFixed(3)})`;
+      ctx.lineWidth = (18 + this.chargeRatio * 10) * (1 - p * 0.45);
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(0, 0, 56, startAngle, endAngle);
+      ctx.arc(0, 0, 56 + boost, startAngle, endAngle);
       ctx.stroke();
 
       // Inner razor steel-white arc core
       ctx.strokeStyle = `rgba(255, 248, 224, ${(alpha * 0.96).toFixed(3)})`;
-      ctx.lineWidth = 7 * (1 - p * 0.35);
+      ctx.lineWidth = (7 + this.chargeRatio * 4) * (1 - p * 0.35);
       ctx.beginPath();
-      ctx.arc(0, 0, 59, startAngle + 0.18, endAngle);
+      ctx.arc(0, 0, 59 + boost, startAngle + 0.18, endAngle);
       ctx.stroke();
 
       ctx.restore();

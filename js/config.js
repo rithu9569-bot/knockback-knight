@@ -53,15 +53,40 @@
       coyoteTime: 0.11,
       jumpBufferTime: 0.12,
 
-      // 3-phase sword slash timings (windup -> active cleave -> recovery).
-      attackWindup: 0.085,
-      attackActive: 0.125,
-      attackRecovery: 0.16,
+      // 3-phase sword slash timings + controlled hold-to-charge knockback.
+      attackWindup: 0.06,
+      attackActive: 0.135,
+      attackRecovery: 0.15,
       attackCooldown: 0.06,
-      attackRange: 72,
-      attackHeight: 54,
-      attackLungeSpeed: 145,
+      attackChargeMaxTime: 0.65,
+      attackChargeMinBonus: 0.12,
+      attackRange: 80,
+      attackHeight: 60,
+      attackLungeSpeed: 155,
       knockbackForce: 540,
+      knockbackMaxMultiplier: 1.85,
+      knockbackLift: 260,
+      knockbackDamage: 18,
+    }),
+
+    // Physics tuning for knockback transfer, friction, wall slams, and chain hits.
+    physics: Object.freeze({
+      gravity: 1620,
+      maxFallSpeed: 820,
+      hitstunFriction: 460,
+      normalFriction: 1500,
+      airDrag: 140,
+      wallBounceThreshold: 195,
+      wallRestitution: 0.56,
+      wallBounceLift: 230,
+      wallSlamDamage: 14,
+      enemyBounceTransfer: 0.76,
+      chainImpactThreshold: 145,
+      chainDamage: 10,
+      hitstopLight: 0.042,
+      hitstopHeavy: 0.068,
+      hitstopWall: 0.055,
+      guardCounterKnockback: 360,
     }),
 
     // Fixed simulation step for deterministic physics (60 Hz).

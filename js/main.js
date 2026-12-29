@@ -17,26 +17,84 @@
       down: document.getElementById("key-down"),
       attack: document.getElementById("key-attack"),
       guard: document.getElementById("key-guard"),
+      spawn: document.getElementById("key-spawn"),
       reset: document.getElementById("key-reset"),
     };
 
     const gameCanvas = new KK.GameCanvas(canvasEl, CONFIG);
     const input = new KK.InputManager(canvasEl);
+    const effects = new KK.EffectsManager();
     const scene = new KK.ArenaScene(CONFIG);
 
-    // Spawn the Knight centered on the moonlit battlement floor.
-    const spawnX = CONFIG.arena.left + CONFIG.arena.width * 0.5;
+    // Spawn the Knight slightly left of center facing an enemy trio.
+    const spawnX = CONFIG.arena.left + CONFIG.arena.width * 0.34;
     const knight = new KK.Knight(CONFIG, spawnX, CONFIG.arena.groundY);
 
-    // Allow clicking directly on the canvas to trigger a sword slash.
+    let enemies = [];
+    let respawnTimer = 0;
+    const stats = {
+      hits: 0,
+      wallSlams: 0,
+      defeated: 0,
+    };
+
+    function spawnInitialEnemies() {
+      enemies = [
+        new KK.Enemy("goblin", CONFIG, CONFIG.arena.left + 445, CONFIG.arena.groundY),
+        new KK.Enemy("skeleton", CONFIG, CONFIG.arena.left + 555, CONFIG.arena.groundY),
+        new KK.Enemy("brute", CONFIG, CONFIG.arena.left + 685, CONFIG.arena.groundY),
+      ];
+      respawnTimer = 0;
+    }
+
+    function spawnRandomEnemy(preferSide) {
+      if (enemies.length >= 6) return;
+      const types = KK.ENEMY_TYPES;
+      const type = types[Math.floor(Math.random() * types.length)];
+      const side =
+        preferSide || (knight.x > CONFIG.arena.left + CONFIG.arena.width * 0.5 ? "left" : "right");
+      const x =
+        side === "left"
+          ? CONFIG.arena.left + 52 + Math.random() * 60
+          : CONFIG.arena.right - 52 - Math.random() * 60;
+      const enemy = new KK.Enemy(type, CONFIG, x, CONFIG.arena.groundY);
+      effects.spawnRing(x, CONFIG.arena.groundY - 26, {
+        startR: 6,
+        endR: 46,
+        color: "#e0a344",
+        lineWidth: 3.5,
+        maxLife: 0.28,
+      });
+      enemies.push(enemy);
+    }
+
+    function resetArena() {
+      knight.reset(spawnX, CONFIG.arena.groundY);
+      effects.reset();
+      stats.hits = 0;
+      stats.wallSlams = 0;
+      stats.defeated = 0;
+      spawnInitialEnemies();
+    }
+
+    spawnInitialEnemies();
+
+    // Pointer support: hold to charge knockback, release to slash!
     canvasEl.addEventListener("pointerdown", (event) => {
       if (event.button === 0) {
         const pt = gameCanvas.toLogicalPoint(event.clientX, event.clientY);
         if (Math.abs(pt.x - knight.x) > 8) {
           knight.facing = pt.x >= knight.x ? 1 : -1;
         }
+        knight.pointerAttackHeld = true;
         knight.triggerAttack();
       }
+    });
+    window.addEventListener("pointerup", () => {
+      knight.pointerAttackHeld = false;
+    });
+    window.addEventListener("pointercancel", () => {
+      knight.pointerAttackHeld = false;
     });
 
     function syncKeyIndicators(activeInput, activeKnight) {
@@ -45,12 +103,10 @@
       if (keyEls.jump) keyEls.jump.classList.toggle("is-active", activeInput.isJumpDown());
       if (keyEls.down) keyEls.down.classList.toggle("is-active", activeInput.isFastFallDown());
       if (keyEls.attack) {
-        keyEls.attack.classList.toggle(
-          "is-active",
-          activeKnight.attackPhase !== "none"
-        );
+        keyEls.attack.classList.toggle("is-active", activeKnight.attackPhase !== "none");
       }
       if (keyEls.guard) keyEls.guard.classList.toggle("is-active", activeInput.isGuardDown());
+      if (keyEls.spawn) keyEls.spawn.classList.toggle("is-active", activeInput.isDown("KeyE"));
       if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
     }
 
@@ -61,6 +117,11 @@
       input,
       scene,
       knight,
+      effects,
+      stats,
+      get enemies() {
+        return enemies;
+      },
       state: {
         phase: "title",
         time: 0,
@@ -69,12 +130,87 @@
       update(dt, elapsed) {
         this.state.time = elapsed;
         this.scene.update(dt, elapsed);
+        this.effects.update(dt);
 
         if (this.input.wasPressed("KeyR")) {
-          this.knight.reset(spawnX, CONFIG.arena.groundY);
+          resetArena();
+        }
+        if (this.input.wasPressed("KeyE")) {
+          spawnRandomEnemy();
         }
 
-        this.knight.update(dt, this.input);
+        // Freeze entity simulation briefly during hitstop for punchy impact feel
+        if (!this.effects.isFrozen()) {
+          this.knight.update(dt, this.input);
+
+          // Resolve controlled knockback sword attack against nearby enemies
+          KK.Physics.resolveKnightAttack(
+            this.knight,
+            enemies,
+            CONFIG,
+            this.effects,
+            {
+              onHit: () => {
+                stats.hits += 1;
+              },
+            }
+          );
+
+          // Update enemies & wall-slam physics
+          for (let i = 0; i < enemies.length; i++) {
+            enemies[i].update(dt, this.knight, this.effects, {
+              onWallSlam: () => {
+                stats.wallSlams += 1;
+              },
+            });
+          }
+
+          // Enemy-to-enemy knockback chain bowling
+          KK.Physics.resolveEnemyCollisions(enemies, CONFIG, this.effects);
+
+          // Enemy contact & knight shield block counter-push
+          KK.Physics.resolveEnemyVsKnight(
+            this.knight,
+            enemies,
+            CONFIG,
+            this.effects
+          );
+
+          // Clean up defeated enemies with shatter debris
+          for (let i = enemies.length - 1; i >= 0; i--) {
+            const e = enemies[i];
+            if (e.dead) {
+              stats.defeated += 1;
+              this.effects.spawnBurst(e.x, e.y - e.height * 0.5, 16, {
+                kind: "debris",
+                color: e.spec.debrisColor,
+                spread: Math.PI * 2,
+                speedMin: 110,
+                speedMax: 310,
+                sizeMin: 4,
+                sizeMax: 8,
+                upBias: 110,
+                maxLife: 0.55,
+              });
+              this.effects.spawnPopup(e.x, e.y - e.height - 8, `${e.spec.name.toUpperCase()} DOWN!`, {
+                color: "#f7d58b",
+                size: 13,
+              });
+              enemies.splice(i, 1);
+            }
+          }
+
+          // Keep the Phase 5 arena lively by replenishing enemies
+          if (enemies.length < 3) {
+            respawnTimer += dt;
+            if (respawnTimer >= 1.45) {
+              respawnTimer = 0;
+              spawnRandomEnemy();
+            }
+          } else {
+            respawnTimer = 0;
+          }
+        }
 
         // Smoothly fade the sky title crest once the player starts moving/fighting.
         if (this.knight.hasInteracted && this.state.phase === "title") {
@@ -85,24 +221,39 @@
 
         if (phaseEl) {
           phaseEl.textContent =
-            this.state.phase === "title" ? "Knight Ready" : "Movement Active";
+            stats.hits > 0 || stats.wallSlams > 0
+              ? `Hits: ${stats.hits} · Slams: ${stats.wallSlams} · KO: ${stats.defeated}`
+              : "Hold J to Charge Push";
         }
         if (stateEl) {
           stateEl.textContent = this.knight.getStateLabel();
         }
         syncKeyIndicators(this.input, this.knight);
 
-        // Phase 5+ enemies, knockback physics, and hit collision checks will run here.
         this.input.endFrame();
       },
       render(_alpha, elapsed, fps) {
+        const ctx = this.canvas.ctx;
         this.canvas.clear(CONFIG.colors.skyTop);
-        this.scene.render(this.canvas.ctx, elapsed, {
+
+        ctx.save();
+        if (this.effects.shakeMagnitude > 0.2) {
+          ctx.translate(this.effects.shakeX, this.effects.shakeY);
+        }
+
+        this.scene.render(ctx, elapsed, {
           titleAlpha: this.state.titleAlpha,
           showTitleCrest: this.state.titleAlpha > 0.02,
           fps,
         });
-        this.knight.render(this.canvas.ctx);
+
+        for (let i = 0; i < enemies.length; i++) {
+          enemies[i].render(ctx);
+        }
+
+        this.knight.render(ctx);
+        this.effects.render(ctx);
+        ctx.restore();
       },
     };
 
@@ -117,7 +268,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 4 · Player Movement";
+      statusEl.textContent = "Phase 5 · Knockback Physics";
     }
 
     loop.start();
