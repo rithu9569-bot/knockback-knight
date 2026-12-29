@@ -269,6 +269,20 @@
               Return to Main Menu
             </button>
           </div>
+
+          <!-- Responsive Touch Controls (shown on touch / mobile viewports) -->
+          <div id="touch-controls" class="touch-controls" aria-label="Touch Controls">
+            <div class="touch-pad-left">
+              <button class="touch-btn" data-key="KeyA" type="button" aria-label="Move Left">&#9664;</button>
+              <button class="touch-btn" data-key="KeyD" type="button" aria-label="Move Right">&#9654;</button>
+              <button class="touch-btn touch-btn-sm" data-key="KeyS" type="button" aria-label="Fast Fall / Drop">&#9660;</button>
+            </div>
+            <div class="touch-pad-right">
+              <button class="touch-btn touch-btn-guard" data-key="KeyK" type="button" aria-label="Shield Guard">GUARD</button>
+              <button class="touch-btn touch-btn-jump" data-key="Space" type="button" aria-label="Jump">JUMP</button>
+              <button class="touch-btn touch-btn-attack" data-key="KeyJ" type="button" aria-label="Knockback Attack">PUSH</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -319,7 +333,7 @@
         <kbd id="key-reset">R</kbd> Reset
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 23 &middot; Restart &amp; Pause</span>
+      <span id="meta-status" class="footer-status">Phase 24 &middot; Tested &amp; Optimized</span>
     </footer>
   </main>
 

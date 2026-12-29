@@ -43,6 +43,7 @@
     const btnEndNext = document.getElementById("btn-end-next");
     const btnEndRestart = document.getElementById("btn-end-restart");
     const btnEndMenu = document.getElementById("btn-end-menu");
+    const touchControlsEl = document.getElementById("touch-controls");
 
     const keyEls = {
       left: document.getElementById("key-left"),
@@ -81,6 +82,7 @@
     let lastTimeBonus = 0;
     let lastClearBonus = 0;
     let level1BossSpawned = false;
+    let levelStartScore = 0;
 
     function spawnEnemyOfType(type, xPos, announceText) {
       if (enemies.length >= 6) return null;
@@ -175,6 +177,7 @@
       lastTimeBonus = 0;
       lastClearBonus = 0;
       level1BossSpawned = false;
+      levelStartScore = score.score;
       defeatHandled = false;
 
       const sp = (spec && spec.knightSpawn) || { x: spawnX, y: CONFIG.arena.groundY };
@@ -218,6 +221,8 @@
     function pauseGame() {
       if (!fsm.is("playing")) return;
       timer.pause();
+      input.clearAll();
+      knight.pointerAttackHeld = false;
       fsm.transition("paused");
       syncMenuVisibility();
     }
@@ -288,6 +293,9 @@
           ? `Endless Level ${timer.level + 1}`
           : `Level ${timer.level + 1}`;
       }
+      if (touchControlsEl) {
+        touchControlsEl.classList.toggle("is-visible", fsm.is("playing"));
+      }
       if (menuBestScoreEl) {
         menuBestScoreEl.textContent = `${score.bestScore}`;
       }
@@ -300,6 +308,7 @@
     function restartCurrentLevel() {
       knight.reset(spawnX, CONFIG.arena.groundY);
       effects.reset();
+      score.score = levelStartScore;
       startLevel(timer.level);
       syncMenuVisibility();
     }
@@ -359,6 +368,29 @@
     }
     if (btnEndRestart) btnEndRestart.addEventListener("click", resetArena);
     if (btnEndMenu) btnEndMenu.addEventListener("click", openMainMenu);
+
+    // Bind responsive mobile touch buttons
+    if (touchControlsEl) {
+      const touchBtns = touchControlsEl.querySelectorAll(".touch-btn[data-key]");
+      touchBtns.forEach((btn) => {
+        const code = btn.getAttribute("data-key");
+        const press = (e) => {
+          e.preventDefault();
+          if (KK.audio) KK.audio.unlock();
+          btn.classList.add("is-pressed");
+          input.setVirtualKey(code, true);
+        };
+        const release = (e) => {
+          e.preventDefault();
+          btn.classList.remove("is-pressed");
+          input.setVirtualKey(code, false);
+        };
+        btn.addEventListener("pointerdown", press);
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointercancel", release);
+        btn.addEventListener("pointerleave", release);
+      });
+    }
 
     // Unlock Web Audio cleanly on the first keyboard or pointer gesture
     const unlockAudio = () => {
@@ -933,7 +965,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 23 · Restart & Pause";
+      statusEl.textContent = "Phase 24 · Tested & Optimized";
     }
 
     loop.start();

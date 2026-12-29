@@ -184,6 +184,35 @@
       return this.isAnyDown(GUARD_CODES);
     }
 
+    /**
+     * Programmatic virtual key press/release for mobile touch controls.
+     */
+    setVirtualKey(code, pressed) {
+      if (pressed) {
+        if (!this.keysDown.has(code)) {
+          this.keysPressed.add(code);
+        }
+        this.keysDown.add(code);
+        if (LEFT_CODES.includes(code)) this._pushDirection(-1);
+        else if (RIGHT_CODES.includes(code)) this._pushDirection(1);
+      } else {
+        if (this.keysDown.has(code)) {
+          this.keysReleased.add(code);
+        }
+        this.keysDown.delete(code);
+        if (LEFT_CODES.includes(code) && !this.isAnyDown(LEFT_CODES)) {
+          this._removeDirection(-1);
+        }
+        if (RIGHT_CODES.includes(code) && !this.isAnyDown(RIGHT_CODES)) {
+          this._removeDirection(1);
+        }
+      }
+    }
+
+    clearAll() {
+      this._clearAll();
+    }
+
     endFrame() {
       this.keysPressed.clear();
       this.keysReleased.clear();

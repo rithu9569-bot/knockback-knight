@@ -128,6 +128,10 @@
       const maxLife = opts.maxLife || 0.34;
       const kind = opts.kind || "spark";
 
+      if (this.particles.length > 140) {
+        this.particles.splice(0, this.particles.length - 140);
+      }
+
       for (let i = 0; i < count; i++) {
         const angle = baseAngle + (Math.random() - 0.5) * spread;
         const speed = speedMin + Math.random() * (speedMax - speedMin);
