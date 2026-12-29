@@ -90,13 +90,36 @@
       return enemy;
     }
 
+    function getArenaSpec(levelNum) {
+      const arenas = CONFIG.arenas || {};
+      if (arenas[levelNum]) return arenas[levelNum];
+      // Level 3+ alternates between Level 2 Obsidian Crypt & Level 1 High Battlement
+      return levelNum % 2 === 0 ? arenas[2] : arenas[1];
+    }
+
+    function applyArenaLayout(levelNum) {
+      const spec = getArenaSpec(levelNum);
+      if (!spec) return null;
+
+      // Mutate active mutable arrays/refs on CONFIG for Physics, Collision & Scene
+      CONFIG.platforms = spec.platforms;
+      CONFIG.obstacles = spec.obstacles || [];
+      CONFIG.hazards = Object.assign({}, CONFIG.hazards, {
+        pits: spec.pits,
+        spikes: spec.spikes,
+      });
+
+      scene.setTheme(spec.theme);
+      hazards.configure(CONFIG.hazards, spec.safeSpawns);
+      return spec;
+    }
+
     function spawnInitialEnemies(levelNum) {
-      if (levelNum === 1) {
-        // Stage 1: two Goblins flanking the knight while practicing movement
-        enemies = [
-          new KK.Enemy("goblin", CONFIG, 360, CONFIG.arena.groundY),
-          new KK.Enemy("goblin", CONFIG, 545, CONFIG.arena.groundY),
-        ];
+      const spec = getArenaSpec(levelNum);
+      if (spec && spec.initialEnemies) {
+        enemies = spec.initialEnemies.map(
+          (item) => new KK.Enemy(item.type, CONFIG, item.x, item.y)
+        );
       } else {
         enemies = [
           new KK.Enemy("brute", CONFIG, 365, CONFIG.arena.groundY),
@@ -132,6 +155,7 @@
     }
 
     function startLevel(levelNum) {
+      const spec = applyArenaLayout(levelNum);
       timer.startLevel(levelNum);
       levelKills = 0;
       levelTarget = timer.getTargetKillsForLevel(levelNum);
@@ -139,16 +163,24 @@
       lastClearBonus = 0;
       level1BossSpawned = false;
       defeatHandled = false;
-      knight.x = spawnX;
-      knight.y = CONFIG.arena.groundY;
+
+      const sp = (spec && spec.knightSpawn) || { x: spawnX, y: CONFIG.arena.groundY };
+      knight.x = sp.x;
+      knight.y = sp.y;
       knight.vx = 0;
       knight.vy = 0;
       knight.currentPlatform = null;
-      knight.grounded = true;
-      knight.invulnTimer = 0.6;
+      knight.grounded = sp.y >= CONFIG.arena.groundY;
+      knight.invulnTimer = 0.75;
       if (levelNum > 1) {
         knight.heal(CONFIG.level.interLevelHeal || 20);
         tutorial.stop();
+        effects.spawnPopup(
+          CONFIG.arena.left + CONFIG.arena.width * 0.5,
+          CONFIG.arena.top + 80,
+          `${(spec && spec.name ? spec.name : "ARENA").toUpperCase()}!`,
+          { color: "#ff9e75", size: 16, maxLife: 1.1 }
+        );
       } else {
         tutorial.start();
       }
@@ -158,6 +190,7 @@
     }
 
     function openMainMenu() {
+      applyArenaLayout(1);
       game.state.phase = "menu";
       game.state.activeModal = "none";
       timer.pause();
@@ -795,7 +828,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 18 · Level 1 & Victory";
+      statusEl.textContent = "Phase 19 · Level 2 Arena";
     }
 
     loop.start();

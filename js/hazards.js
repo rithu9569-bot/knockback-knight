@@ -16,15 +16,24 @@
       this.config = config;
       this.arena = config.arena;
       this.spec = config.hazards;
+      this.pits = [];
+      this.spikes = [];
+      this.safeSpawns = [];
+      this.pitEmbers = [];
+      this.time = 0;
+      this.configure(config.hazards, null);
+    }
+
+    configure(hazardsSpec, safeSpawns) {
+      this.spec = hazardsSpec || this.config.hazards;
       this.pits = this.spec.pits || [];
       this.spikes = this.spec.spikes || [];
-      this.time = 0;
-
-      // Ambient rising ember particles inside each chasm pit
+      this.safeSpawns = safeSpawns || [];
       this.pitEmbers = [];
+
       for (let i = 0; i < this.pits.length; i++) {
         const pit = this.pits[i];
-        for (let k = 0; k < 10; k++) {
+        for (let k = 0; k < 12; k++) {
           this.pitEmbers.push({
             pit,
             xOffset: 6 + Math.random() * (pit.width - 12),
@@ -111,9 +120,20 @@
 
     /**
      * Returns a guaranteed safe solid stone X coordinate on the main deck
-     * (never inside a pit or on top of spikes).
+     * (never inside a pit, on top of spikes, or inside a pillar).
      */
     getSafeSpawnX(side) {
+      if (this.safeSpawns && this.safeSpawns.length > 0) {
+        const mid = this.arena.left + this.arena.width * 0.5;
+        const filtered =
+          side === "left"
+            ? this.safeSpawns.filter((x) => x < mid)
+            : side === "right"
+              ? this.safeSpawns.filter((x) => x >= mid)
+              : this.safeSpawns;
+        const pool = filtered.length > 0 ? filtered : this.safeSpawns;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
       if (side === "left") {
         return 350 + Math.random() * 60;
       }

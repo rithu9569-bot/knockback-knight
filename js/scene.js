@@ -54,6 +54,11 @@
         config.arena.wallWidth
       );
       this.embers = this._createEmbers(26);
+      this.theme = "twilight";
+    }
+
+    setTheme(theme) {
+      this.theme = theme || "twilight";
     }
 
     _createStars(count) {
@@ -214,6 +219,7 @@
       this._drawMistBand(ctx, time);
       this._drawRearParapet(ctx);
       this._drawPlatforms(ctx);
+      this._drawObstacles(ctx, time);
 
       // Optional arena-sky title crest during title/ready phase
       if (showTitleCrest && titleAlpha > 0.01) {
@@ -238,11 +244,12 @@
 
     _drawSky(ctx, time) {
       const { width, height, colors } = this.config;
+      const isEclipse = this.theme === "eclipse";
       const grad = ctx.createLinearGradient(0, 0, 0, height - 70);
-      grad.addColorStop(0, colors.skyTop);
-      grad.addColorStop(0.45, colors.skyMid);
-      grad.addColorStop(0.76, colors.skyLow);
-      grad.addColorStop(1, colors.skyHorizon);
+      grad.addColorStop(0, isEclipse ? "#0b0816" : colors.skyTop);
+      grad.addColorStop(0.45, isEclipse ? "#231233" : colors.skyMid);
+      grad.addColorStop(0.76, isEclipse ? "#4c1c36" : colors.skyLow);
+      grad.addColorStop(1, isEclipse ? "#8f3234" : colors.skyHorizon);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
@@ -266,10 +273,11 @@
       const r = 52;
 
       // Soft pulsing halo
+      const isEclipse = this.theme === "eclipse";
       const haloScale = 1 + 0.025 * Math.sin(time * 0.9);
       const halo = ctx.createRadialGradient(mx, my, r * 0.6, mx, my, r * 3.1 * haloScale);
-      halo.addColorStop(0, "rgba(255, 223, 150, 0.34)");
-      halo.addColorStop(0.35, "rgba(235, 165, 96, 0.14)");
+      halo.addColorStop(0, isEclipse ? "rgba(255, 96, 82, 0.36)" : "rgba(255, 223, 150, 0.34)");
+      halo.addColorStop(0.35, isEclipse ? "rgba(186, 48, 72, 0.16)" : "rgba(235, 165, 96, 0.14)");
       halo.addColorStop(1, "rgba(235, 165, 96, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -278,9 +286,9 @@
 
       // Moon disc
       const disc = ctx.createRadialGradient(mx - 12, my - 12, 8, mx, my, r);
-      disc.addColorStop(0, colors.moonCore);
-      disc.addColorStop(0.75, "#f8dca0");
-      disc.addColorStop(1, colors.moonEdge);
+      disc.addColorStop(0, isEclipse ? "#ffd2c2" : colors.moonCore);
+      disc.addColorStop(0.75, isEclipse ? "#e87868" : "#f8dca0");
+      disc.addColorStop(1, isEclipse ? "#9c303a" : colors.moonEdge);
       ctx.fillStyle = disc;
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, Math.PI * 2);
@@ -492,6 +500,48 @@
         ctx.fillStyle = colors.goldDeep;
         ctx.fillRect(p.x + 2, p.y + 6, 4, 6);
         ctx.fillRect(p.x + p.width - 6, p.y + 6, 4, 6);
+      }
+    }
+
+    _drawObstacles(ctx, time) {
+      const obstacles = this.config.obstacles || [];
+      const { colors } = this.config;
+
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i];
+        const glow = 0.55 + 0.35 * Math.sin(time * 2.8 + i * 1.4);
+
+        // Obsidian stone pillar shaft
+        ctx.fillStyle = "#191c2b";
+        ctx.fillRect(o.x, o.y, o.width, o.height);
+
+        const bodyGrad = ctx.createLinearGradient(o.x, o.y, o.x + o.width, o.y);
+        bodyGrad.addColorStop(0, "#2f354d");
+        bodyGrad.addColorStop(0.5, "#424a68");
+        bodyGrad.addColorStop(1, "#222638");
+        ctx.fillStyle = bodyGrad;
+        ctx.fillRect(o.x + 2, o.y + 6, o.width - 4, o.height - 10);
+
+        // Stone base & cap trim
+        ctx.fillStyle = colors.stoneLight;
+        ctx.fillRect(o.x - 3, o.y, o.width + 6, 7);
+        ctx.fillRect(o.x - 3, o.y + o.height - 7, o.width + 6, 7);
+
+        // Gold top bevel & glowing crypt rune
+        ctx.fillStyle = colors.gold;
+        ctx.fillRect(o.x - 2, o.y, o.width + 4, 2);
+
+        const cx = o.x + o.width * 0.5;
+        const cy = o.y + o.height * 0.5;
+        ctx.strokeStyle = `rgba(217, 168, 255, ${glow.toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 12);
+        ctx.lineTo(cx + 6, cy);
+        ctx.lineTo(cx, cy + 12);
+        ctx.lineTo(cx - 6, cy);
+        ctx.closePath();
+        ctx.stroke();
       }
     }
 

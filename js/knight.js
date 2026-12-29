@@ -636,10 +636,24 @@
         this.y += 4;
       }
 
+      // Solid stone pillar obstacles (allows jumping over or standing atop pillars)
+      const obstacles = this.config.obstacles || [];
+      let landedObstacle = null;
+      if (KK.Collision && obstacles.length > 0) {
+        const obsRes = KK.Collision.resolveSolidObstacles(this, prevY, obstacles);
+        if (obsRes.hitSide !== 0) {
+          this.vx = 0;
+        }
+        if (obsRes.landedTop) {
+          landedObstacle = obsRes.obstacle;
+        }
+      }
+
       // Swept one-way stone platform landing check
       const platforms = this.config.platforms || [];
-      let landedPlatform = null;
+      let landedPlatform = landedObstacle;
       if (
+        !landedPlatform &&
         KK.Collision &&
         platforms.length > 0 &&
         this.dropThroughTimer <= 0 &&

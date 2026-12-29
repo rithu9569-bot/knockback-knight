@@ -203,6 +203,52 @@
         }
       }
 
+      // Solid stone pillar obstacles (side slams + landing on pillar caps)
+      const obstacles = config.obstacles || [];
+      let obsRes = { hitSide: 0, impactSpeed: 0, obstacle: null, landedTop: false };
+      if (KK.Collision && obstacles.length > 0) {
+        obsRes = KK.Collision.resolveSolidObstacles(body, prevY, obstacles);
+        if (obsRes.hitSide !== 0) {
+          const bounceDir = obsRes.hitSide;
+          if (
+            inKnockback &&
+            obsRes.impactSpeed >= phys.wallBounceThreshold &&
+            !(body.wallSlamCooldown > 0)
+          ) {
+            body.wallSlamCooldown = phys.wallSlamCooldown || 0.24;
+            body.vx = bounceDir * Math.max(120, obsRes.impactSpeed * phys.wallRestitution);
+            body.vy = Math.min(body.vy, -phys.wallBounceLift * 0.85);
+            body.grounded = false;
+            body.hitFlashTimer = 0.16;
+            body.tumbleSpin = bounceDir * 8.5;
+            const slamDmg = Math.round(
+              phys.wallSlamDamage * Math.min(1.5, obsRes.impactSpeed / 380)
+            );
+            if (effects) {
+              effects.addHitstop(phys.hitstopWall);
+              effects.addShake(Math.min(10, 4.5 + obsRes.impactSpeed * 0.01));
+              effects.spawnRing(body.x - bounceDir * halfW, body.y - body.height * 0.5, {
+                startR: 6,
+                endR: 46,
+                color: "#d49cff",
+                lineWidth: 4.5,
+                maxLife: 0.24,
+              });
+              effects.spawnPopup(body.x, body.y - body.height - 14, "PILLAR SLAM!", {
+                color: "#d9a8ff",
+                size: 13,
+              });
+            }
+            if (KK.audio) KK.audio.playWallSlam(obsRes.impactSpeed);
+            if (callbacks && callbacks.onWallSlam) {
+              callbacks.onWallSlam(body, slamDmg, obsRes.impactSpeed);
+            }
+          } else {
+            body.vx = 0;
+          }
+        }
+      }
+
       // Ceiling bound
       if (body.y - body.height < arena.top) {
         body.y = arena.top + body.height;
@@ -212,8 +258,8 @@
       // Elevated one-way stone platform landing check (swept, zero tunneling)
       const wasGrounded = body.grounded;
       const platforms = config.platforms || [];
-      let landedPlatform = null;
-      if (KK.Collision && platforms.length > 0 && body.vy >= 0 && !body.ignorePlatforms) {
+      let landedPlatform = obsRes.landedTop ? obsRes.obstacle : null;
+      if (!landedPlatform && KK.Collision && platforms.length > 0 && body.vy >= 0 && !body.ignorePlatforms) {
         landedPlatform = KK.Collision.resolveOneWayPlatforms(body, prevY, platforms, {
           footMargin: 6,
         });

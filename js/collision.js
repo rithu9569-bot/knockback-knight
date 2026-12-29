@@ -109,11 +109,56 @@
     },
 
     /**
+     * Resolves solid rectangular stone pillar obstacles against a body.
+     * Supports standing on top of pillars and side impact collisions.
+     * Returns { hitSide: -1|0|1, impactSpeed: number, obstacle: obj|null }.
+     */
+    resolveSolidObstacles(body, prevY, obstacles) {
+      const result = { hitSide: 0, impactSpeed: 0, obstacle: null, landedTop: false };
+      if (!obstacles || obstacles.length === 0) return result;
+
+      const halfW = body.width * 0.5;
+      for (let i = 0; i < obstacles.length; i++) {
+        const obs = obstacles[i];
+        const bodyLeft = body.x - halfW;
+        const bodyRight = body.x + halfW;
+        const bodyTop = body.y - body.height;
+
+        const overlapX = bodyRight > obs.x && bodyLeft < obs.x + obs.width;
+        const overlapY = body.y > obs.y && bodyTop < obs.y + obs.height;
+        if (!overlapX || !overlapY) continue;
+
+        // Check if body landed cleanly on top of the pillar
+        if (body.vy >= 0 && prevY <= obs.y + 8) {
+          body.y = obs.y;
+          result.landedTop = true;
+          result.obstacle = obs;
+          continue;
+        }
+
+        // Otherwise push horizontally out of the pillar
+        const bodyCenter = body.x;
+        const obsCenter = obs.x + obs.width * 0.5;
+        if (bodyCenter < obsCenter) {
+          body.x = obs.x - halfW;
+          result.hitSide = -1; // hit left face of pillar (moving right)
+        } else {
+          body.x = obs.x + obs.width + halfW;
+          result.hitSide = 1; // hit right face of pillar (moving left)
+        }
+        result.impactSpeed = Math.abs(body.vx);
+        result.obstacle = obs;
+      }
+      return result;
+    },
+
+    /**
      * Renders live color-coded collision boxes (toggle with H).
      */
     renderDebugOverlay(ctx, game) {
       const { arena, config, knight, enemies, hazards } = game;
       const platforms = config.platforms || [];
+      const obstacles = config.obstacles || [];
 
       ctx.save();
       ctx.lineWidth = 1.6;
@@ -132,6 +177,15 @@
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x + p.width, p.y);
         ctx.stroke();
+      }
+
+      // Solid stone pillar obstacles (purple)
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i];
+        ctx.fillStyle = "rgba(182, 130, 255, 0.2)";
+        ctx.strokeStyle = "rgba(202, 158, 255, 0.95)";
+        ctx.fillRect(o.x, o.y, o.width, o.height);
+        ctx.strokeRect(o.x, o.y, o.width, o.height);
       }
 
       // Hazards: pits & spikes (orange/red)

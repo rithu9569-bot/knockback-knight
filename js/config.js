@@ -9,7 +9,7 @@
   const FLOOR_HEIGHT = 94;
   const TOP_BOUND = 68;
 
-  KK.CONFIG = Object.freeze({
+  KK.CONFIG = {
     title: "KNOCKBACK KNIGHT",
     subtitle: "Defend the High Battlement",
 
@@ -32,7 +32,7 @@
       floorHeight: FLOOR_HEIGHT,
     }),
 
-    // Environmental arena hazards (pits carved into the battlement + iron floor spikes).
+    // Active arena layout defaults (Level 1: High Battlement; updated dynamically per level).
     hazards: Object.freeze({
       pits: Object.freeze([
         Object.freeze({ id: "pit-left", x: 122, width: 76, label: "ABYSS" }),
@@ -54,6 +54,72 @@
       Object.freeze({ id: "plat-right", x: 636, y: 352, width: 136, height: 18 }),
       Object.freeze({ id: "plat-center", x: 408, y: 266, width: 144, height: 18 }),
     ]),
+
+    // Solid arena obstacles (stone pillars/obelisks). Populated on Level 2+.
+    obstacles: Object.freeze([]),
+
+    // Per-level arena definitions (Phase 19: Level 2 Obsidian Crypt Arena).
+    arenas: Object.freeze({
+      1: Object.freeze({
+        name: "High Battlement",
+        theme: "twilight",
+        knightSpawn: Object.freeze({ x: 450, y: HEIGHT - FLOOR_HEIGHT }),
+        pits: Object.freeze([
+          Object.freeze({ id: "pit-left", x: 122, width: 76, label: "ABYSS" }),
+          Object.freeze({ id: "pit-right", x: 762, width: 76, label: "ABYSS" }),
+        ]),
+        spikes: Object.freeze([
+          Object.freeze({ id: "spikes-left", x: 264, width: 64, height: 18, count: 4 }),
+          Object.freeze({ id: "spikes-right", x: 632, width: 64, height: 18, count: 4 }),
+        ]),
+        platforms: Object.freeze([
+          Object.freeze({ id: "plat-left", x: 188, y: 352, width: 136, height: 18 }),
+          Object.freeze({ id: "plat-right", x: 636, y: 352, width: 136, height: 18 }),
+          Object.freeze({ id: "plat-center", x: 408, y: 266, width: 144, height: 18 }),
+        ]),
+        obstacles: Object.freeze([]),
+        safeSpawns: Object.freeze([365, 420, 540, 595]),
+        initialEnemies: Object.freeze([
+          Object.freeze({ type: "goblin", x: 360, y: HEIGHT - FLOOR_HEIGHT }),
+          Object.freeze({ type: "goblin", x: 545, y: HEIGHT - FLOOR_HEIGHT }),
+        ]),
+      }),
+      2: Object.freeze({
+        name: "Obsidian Crypt",
+        theme: "eclipse",
+        knightSpawn: Object.freeze({ x: 480, y: 288 }),
+        pits: Object.freeze([
+          // Central Abyssal Chasm splits the lower crypt floor!
+          Object.freeze({ id: "pit-center", x: 432, width: 96, label: "CHASM" }),
+        ]),
+        spikes: Object.freeze([
+          Object.freeze({ id: "spikes-far-left", x: 112, width: 64, height: 18, count: 4 }),
+          Object.freeze({ id: "spikes-mid-left", x: 352, width: 56, height: 18, count: 4 }),
+          Object.freeze({ id: "spikes-mid-right", x: 552, width: 56, height: 18, count: 4 }),
+          Object.freeze({ id: "spikes-far-right", x: 784, width: 64, height: 18, count: 4 }),
+        ]),
+        platforms: Object.freeze([
+          // Center bridge spans above the central pit + flanking upper terraces
+          Object.freeze({ id: "plat-bridge", x: 404, y: 288, width: 152, height: 18 }),
+          Object.freeze({ id: "plat-low-left", x: 162, y: 364, width: 120, height: 18 }),
+          Object.freeze({ id: "plat-low-right", x: 678, y: 364, width: 120, height: 18 }),
+          Object.freeze({ id: "plat-high-left", x: 248, y: 218, width: 116, height: 18 }),
+          Object.freeze({ id: "plat-high-right", x: 596, y: 218, width: 116, height: 18 }),
+        ]),
+        obstacles: Object.freeze([
+          // Twin carved obsidian pillars act as cover & knockback slam bumpers!
+          Object.freeze({ id: "pillar-left", x: 286, y: HEIGHT - FLOOR_HEIGHT - 74, width: 32, height: 74 }),
+          Object.freeze({ id: "pillar-right", x: 642, y: HEIGHT - FLOOR_HEIGHT - 74, width: 32, height: 74 }),
+        ]),
+        safeSpawns: Object.freeze([220, 326, 632, 740]),
+        initialEnemies: Object.freeze([
+          Object.freeze({ type: "brute", x: 224, y: HEIGHT - FLOOR_HEIGHT }),
+          Object.freeze({ type: "skeleton", x: 296, y: 218 }),
+          Object.freeze({ type: "skeleton", x: 654, y: 218 }),
+          Object.freeze({ type: "brute", x: 736, y: HEIGHT - FLOOR_HEIGHT }),
+        ]),
+      }),
+    }),
 
     // Playable knight physics, hitbox, and animation timing constants.
     knight: Object.freeze({
@@ -227,5 +293,5 @@
       textPrimary: "#f7ebd0",
       textMuted: "#a4adc6",
     }),
-  });
+  };
 })(window);
