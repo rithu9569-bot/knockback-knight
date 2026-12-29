@@ -79,9 +79,9 @@
           Your browser does not support the HTML5 canvas element.
         </canvas>
 
-        <!-- Complete medieval HUD overlay -->
-        <div id="ui-layer" class="ui-layer" aria-hidden="true">
-          <div class="hud-top">
+        <!-- Complete medieval HUD & Main Menu overlay -->
+        <div id="ui-layer" class="ui-layer">
+          <div id="hud-top" class="hud-top is-hidden" aria-hidden="true">
             <div class="hud-group hud-group-left">
               <div id="hud-hp-plaque" class="hud-plaque hud-hp-plaque">
                 <span class="hud-label">HP</span>
@@ -120,6 +120,104 @@
               </div>
             </div>
           </div>
+
+          <!-- Professional Medieval Main Menu -->
+          <section id="main-menu" class="menu-overlay" aria-label="Main Menu">
+            <div class="menu-card">
+              <div class="menu-crest-badge" aria-hidden="true">HIGH BATTLEMENT ARENA</div>
+              <h2 class="menu-title">Knockback Knight</h2>
+              <p class="menu-tagline">Master the blade, control the knockback, cast foes into the abyss.</p>
+
+              <div class="menu-actions">
+                <button id="btn-play" class="menu-btn menu-btn-primary" type="button">
+                  <span class="btn-glyph" aria-hidden="true">&#9876;</span>
+                  <span>Play</span>
+                </button>
+                <button id="btn-instructions" class="menu-btn" type="button">
+                  <span class="btn-glyph" aria-hidden="true">&#128220;</span>
+                  <span>Instructions</span>
+                </button>
+                <button id="btn-about" class="menu-btn" type="button">
+                  <span class="btn-glyph" aria-hidden="true">&#128737;</span>
+                  <span>About</span>
+                </button>
+              </div>
+
+              <p class="menu-best-line">
+                Best Score: <strong id="menu-best-score">0</strong>
+              </p>
+            </div>
+          </section>
+
+          <!-- Instructions Modal -->
+          <section id="modal-instructions" class="menu-overlay is-hidden" aria-label="Instructions" hidden>
+            <div class="menu-card modal-card">
+              <h2 class="modal-title">Instructions</h2>
+              <div class="modal-body instructions-grid">
+                <div class="inst-block">
+                  <h3>Movement &amp; Defense</h3>
+                  <ul>
+                    <li><kbd>A</kbd> <kbd>D</kbd> or <kbd>&larr;</kbd> <kbd>&rarr;</kbd> &mdash; Move left / right</li>
+                    <li><kbd>Space</kbd> / <kbd>W</kbd> &mdash; Jump onto stone terraces</li>
+                    <li><kbd>S</kbd> / <kbd>&darr;</kbd> &mdash; Fast-fall or drop through ledges</li>
+                    <li><kbd>K</kbd> / <kbd>Shift</kbd> &mdash; Shield Guard (blocks &amp; deflects)</li>
+                  </ul>
+                </div>
+                <div class="inst-block">
+                  <h3>Controlled Knockback</h3>
+                  <ul>
+                    <li><kbd>J</kbd> / Click &mdash; Tap for quick push; <strong>hold</strong> to charge</li>
+                    <li><kbd>W</kbd> + <kbd>J</kbd> &mdash; Upward <strong>Launch</strong></li>
+                    <li><kbd>S</kbd> + <kbd>J</kbd> &mdash; Horizontal <strong>Low Drive</strong></li>
+                    <li><kbd>K</kbd> + <kbd>J</kbd> &mdash; Instant <strong>Shield Bash</strong></li>
+                  </ul>
+                </div>
+                <div class="inst-block inst-block-wide">
+                  <h3>Arena Tactics</h3>
+                  <p>
+                    Defeat the required number of foes before the timer expires. Push enemies into
+                    <strong>Floor Spikes</strong> (+250) and <strong>Ember Pits</strong> (+300),
+                    bounce them off <strong>Iron Walls</strong>, and chain collisions for up to <strong>3&times; Combo</strong>!
+                  </p>
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button id="btn-instructions-back" class="menu-btn menu-btn-primary" type="button">
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- About Modal -->
+          <section id="modal-about" class="menu-overlay is-hidden" aria-label="About Knockback Knight" hidden>
+            <div class="menu-card modal-card modal-card-narrow">
+              <h2 class="modal-title">About</h2>
+              <div class="modal-body about-body">
+                <p>
+                  <strong>Knockback Knight</strong> is a physics-driven medieval arena brawler built
+                  in pure HTML5 Canvas, CSS, and JavaScript.
+                </p>
+                <p>
+                  Battle three distinct enemy classes &mdash; nimble <strong>Goblins</strong>,
+                  relentless <strong>Skeletons</strong>, and heavy <strong>Iron Brutes</strong> &mdash;
+                  using directional knockback, shield parries, and environmental hazards.
+                </p>
+                <div class="about-meta">
+                  <span>60 Hz Fixed-Timestep Physics</span>
+                  <span>&middot;</span>
+                  <span>Procedural Web Audio</span>
+                  <span>&middot;</span>
+                  <span>No External Dependencies</span>
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button id="btn-about-back" class="menu-btn menu-btn-primary" type="button">
+                  Back to Menu
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </section>
@@ -159,10 +257,14 @@
       </span>
       <span class="footer-sep" aria-hidden="true">&diams;</span>
       <span class="footer-item">
+        <kbd id="key-menu">Esc</kbd> Menu
+      </span>
+      <span class="footer-sep" aria-hidden="true">&diams;</span>
+      <span class="footer-item">
         <kbd id="key-reset">R</kbd> Reset
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 15 &middot; HUD Design</span>
+      <span id="meta-status" class="footer-status">Phase 16 &middot; Main Menu</span>
     </footer>
   </main>
 
