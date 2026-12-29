@@ -841,6 +841,16 @@
         }
 
         if (fsm.is("playing")) {
+          const spec = getArenaSpec(timer.level);
+          if (spec && spec.name) {
+            ctx.save();
+            ctx.textAlign = "left";
+            ctx.textBaseline = "bottom";
+            ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+            ctx.fillStyle = "rgba(245, 209, 140, 0.55)";
+            ctx.fillText(spec.name.toUpperCase(), CONFIG.arena.left + 10, CONFIG.height - 10);
+            ctx.restore();
+          }
           this.tutorial.render(ctx, this.hazards);
         }
 
@@ -965,7 +975,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 24 · Tested & Optimized";
+      statusEl.textContent = "Complete Edition";
     }
 
     loop.start();
