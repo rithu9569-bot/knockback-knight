@@ -76,6 +76,35 @@
       // Trailing cape tip smoothing for fluid motion
       this.capeLagX = 0;
       this.capeLagY = 0;
+
+      // Movement feedback flags
+      this.fastFalling = false;
+      this.skidCooldown = 0;
+    }
+
+    reset(x, y) {
+      this.x = x;
+      this.y = y;
+      this.vx = 0;
+      this.vy = 0;
+      this.facing = 1;
+      this.grounded = y >= this.arena.groundY;
+      this.coyoteTimer = this.spec.coyoteTime;
+      this.jumpBufferTimer = 0;
+      this.state = "idle";
+      this.scaleX = 1;
+      this.scaleY = 1;
+      this.landTimer = 0;
+      this.attackTimer = 0;
+      this.attackPhase = "none";
+      this.attackCooldown = 0;
+      this.attackBufferTimer = 0;
+      this.guarding = false;
+      this.fastFalling = false;
+      this.particles.length = 0;
+      this.capeLagX = 0;
+      this.capeLagY = 0;
+      this._spawnDust(this.x, this.y, 8, 95);
     }
 
     getAttackTotalDuration() {
@@ -130,7 +159,7 @@
       if (this.state === "guard") return "Guard";
       if (this.state === "run") return "Run";
       if (this.state === "jump") return "Jump";
-      if (this.state === "fall") return "Fall";
+      if (this.state === "fall") return this.fastFalling ? "Fast-Fall" : "Fall";
       if (this.state === "land") return "Land";
       return "Idle";
     }
@@ -143,20 +172,30 @@
     update(dt, input) {
       this.animTime += dt;
 
-      // Read horizontal input
-      const moveLeft = input.isDown("KeyA") || input.isDown("ArrowLeft");
-      const moveRight = input.isDown("KeyD") || input.isDown("ArrowRight");
-      const moveDir = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+      // Read keyboard movement controls (SOCD last-direction-wins horizontal axis)
+      const moveDir =
+        typeof input.getHorizontalAxis === "function"
+          ? input.getHorizontalAxis()
+          : ((input.isDown("KeyD") || input.isDown("ArrowRight")) ? 1 : 0) -
+            ((input.isDown("KeyA") || input.isDown("ArrowLeft")) ? 1 : 0);
 
-      // Jump buffer
+      // Jump buffer & variable height release
       const jumpPressed =
-        input.wasPressed("Space") ||
-        input.wasPressed("KeyW") ||
-        input.wasPressed("ArrowUp");
+        typeof input.isJumpPressed === "function"
+          ? input.isJumpPressed()
+          : input.wasPressed("Space") ||
+            input.wasPressed("KeyW") ||
+            input.wasPressed("ArrowUp");
       const jumpHeld =
-        input.isDown("Space") ||
-        input.isDown("KeyW") ||
-        input.isDown("ArrowUp");
+        typeof input.isJumpDown === "function"
+          ? input.isJumpDown()
+          : input.isDown("Space") ||
+            input.isDown("KeyW") ||
+            input.isDown("ArrowUp");
+      const fastFallHeld =
+        typeof input.isFastFallDown === "function"
+          ? input.isFastFallDown()
+          : input.isDown("KeyS") || input.isDown("ArrowDown");
 
       if (jumpPressed) {
         this.jumpBufferTimer = this.spec.jumpBufferTime;
@@ -167,9 +206,11 @@
 
       // Attack input buffer
       const attackPressed =
-        input.wasPressed("KeyJ") ||
-        input.wasPressed("KeyF") ||
-        input.wasPressed("Enter");
+        typeof input.isAttackPressed === "function"
+          ? input.isAttackPressed()
+          : input.wasPressed("KeyJ") ||
+            input.wasPressed("KeyF") ||
+            input.wasPressed("Enter");
       if (attackPressed) {
         this.triggerAttack();
       } else {
@@ -178,11 +219,13 @@
 
       // Shield guard input
       const wantsGuard =
-        input.isDown("KeyK") ||
-        input.isDown("ShiftLeft") ||
-        input.isDown("ShiftRight");
+        typeof input.isGuardDown === "function"
+          ? input.isGuardDown()
+          : input.isDown("KeyK") ||
+            input.isDown("ShiftLeft") ||
+            input.isDown("ShiftRight");
 
-      if (moveDir !== 0 || wantsGuard) {
+      if (moveDir !== 0 || wantsGuard || fastFallHeld) {
         this.hasInteracted = true;
       }
 
@@ -192,6 +235,9 @@
       }
       if (this.landTimer > 0) {
         this.landTimer = Math.max(0, this.landTimer - dt);
+      }
+      if (this.skidCooldown > 0) {
+        this.skidCooldown = Math.max(0, this.skidCooldown - dt);
       }
 
       // Start sword attack if buffered and available
@@ -255,7 +301,16 @@
         // Carry forward lunge briefly through active cleave
         this.vx = moveToward(this.vx, this.facing * maxSpeed * 0.5, 420 * dt);
       } else if (moveDir !== 0) {
-        const accel = this.grounded ? this.spec.groundAccel : this.spec.airAccel;
+        const reversing =
+          this.grounded && Math.abs(this.vx) > 95 && Math.sign(this.vx) !== moveDir;
+        let accel = this.grounded ? this.spec.groundAccel : this.spec.airAccel;
+        if (reversing) {
+          accel *= this.spec.turnaroundAccelBoost;
+          if (this.skidCooldown <= 0) {
+            this._spawnDust(this.x + Math.sign(this.vx) * 10, this.y, 4, 65);
+            this.skidCooldown = 0.18;
+          }
+        }
         this.vx = moveToward(this.vx, moveDir * maxSpeed, accel * dt);
       } else {
         const decel = this.grounded ? this.spec.groundFriction : this.spec.airDrag;
@@ -273,6 +328,7 @@
       if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
         this.vy = this.spec.jumpVelocity;
         this.grounded = false;
+        this.fastFalling = false;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         this.guarding = false;
@@ -281,14 +337,30 @@
         this._spawnDust(this.x, this.y, 6, 70);
       }
 
-      // Variable jump height when releasing jump early
-      if (!jumpHeld && this.vy < -180) {
-        this.vy += this.spec.gravity * 1.15 * dt;
+      // Dynamic gravity: apex hang boost, variable jump release, and fast-fall
+      const nearApex =
+        !this.grounded &&
+        !fastFallHeld &&
+        Math.abs(this.vy) < this.spec.apexVelocityThreshold;
+      this.fastFalling = !this.grounded && fastFallHeld && this.vy >= -120;
+
+      let gravity = this.spec.gravity;
+      if (this.fastFalling) {
+        gravity *= this.spec.fastFallGravityScale;
+      } else if (nearApex) {
+        gravity *= this.spec.apexGravityScale;
       }
 
-      // Gravity
+      // Extra gravity when releasing jump early for crisp short hops
+      if (!jumpHeld && this.vy < -180) {
+        gravity += this.spec.gravity * 1.15;
+      }
+
       const wasGrounded = this.grounded;
-      this.vy = Math.min(this.spec.maxFallSpeed, this.vy + this.spec.gravity * dt);
+      const maxFall = this.fastFalling
+        ? this.spec.maxFastFallSpeed
+        : this.spec.maxFallSpeed;
+      this.vy = Math.min(maxFall, this.vy + gravity * dt);
 
       // Integrate position
       this.x += this.vx * dt;
@@ -315,12 +387,14 @@
         this.y = this.arena.groundY;
         if (!wasGrounded && this.vy > 140) {
           this.landTimer = 0.12;
-          this.scaleX = 1.18;
-          this.scaleY = 0.84;
-          this._spawnDust(this.x, this.y, 7, 95);
+          const hardLand = this.fastFalling || this.vy > 580;
+          this.scaleX = hardLand ? 1.24 : 1.18;
+          this.scaleY = hardLand ? 0.79 : 0.84;
+          this._spawnDust(this.x, this.y, hardLand ? 10 : 7, hardLand ? 125 : 95);
         }
         this.vy = 0;
         this.grounded = true;
+        this.fastFalling = false;
       } else {
         this.grounded = false;
       }

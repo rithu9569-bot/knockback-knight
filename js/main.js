@@ -10,6 +10,16 @@
     const phaseEl = document.getElementById("hud-phase");
     const stateEl = document.getElementById("hud-state");
 
+    const keyEls = {
+      left: document.getElementById("key-left"),
+      right: document.getElementById("key-right"),
+      jump: document.getElementById("key-jump"),
+      down: document.getElementById("key-down"),
+      attack: document.getElementById("key-attack"),
+      guard: document.getElementById("key-guard"),
+      reset: document.getElementById("key-reset"),
+    };
+
     const gameCanvas = new KK.GameCanvas(canvasEl, CONFIG);
     const input = new KK.InputManager(canvasEl);
     const scene = new KK.ArenaScene(CONFIG);
@@ -29,6 +39,21 @@
       }
     });
 
+    function syncKeyIndicators(activeInput, activeKnight) {
+      if (keyEls.left) keyEls.left.classList.toggle("is-active", activeInput.isLeftDown());
+      if (keyEls.right) keyEls.right.classList.toggle("is-active", activeInput.isRightDown());
+      if (keyEls.jump) keyEls.jump.classList.toggle("is-active", activeInput.isJumpDown());
+      if (keyEls.down) keyEls.down.classList.toggle("is-active", activeInput.isFastFallDown());
+      if (keyEls.attack) {
+        keyEls.attack.classList.toggle(
+          "is-active",
+          activeKnight.attackPhase !== "none"
+        );
+      }
+      if (keyEls.guard) keyEls.guard.classList.toggle("is-active", activeInput.isGuardDown());
+      if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
+    }
+
     const game = {
       config: CONFIG,
       arena: CONFIG.arena,
@@ -44,6 +69,11 @@
       update(dt, elapsed) {
         this.state.time = elapsed;
         this.scene.update(dt, elapsed);
+
+        if (this.input.wasPressed("KeyR")) {
+          this.knight.reset(spawnX, CONFIG.arena.groundY);
+        }
+
         this.knight.update(dt, this.input);
 
         // Smoothly fade the sky title crest once the player starts moving/fighting.
@@ -55,13 +85,14 @@
 
         if (phaseEl) {
           phaseEl.textContent =
-            this.state.phase === "title" ? "Knight Ready" : "Training Ground";
+            this.state.phase === "title" ? "Knight Ready" : "Movement Active";
         }
         if (stateEl) {
           stateEl.textContent = this.knight.getStateLabel();
         }
+        syncKeyIndicators(this.input, this.knight);
 
-        // Phase 4+ enemies, knockback physics, and hit collision checks will run here.
+        // Phase 5+ enemies, knockback physics, and hit collision checks will run here.
         this.input.endFrame();
       },
       render(_alpha, elapsed, fps) {
@@ -86,7 +117,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 3 · Knight Character";
+      statusEl.textContent = "Phase 4 · Player Movement";
     }
 
     loop.start();
