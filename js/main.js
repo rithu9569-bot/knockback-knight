@@ -65,14 +65,37 @@
     let levelKills = 0;
     let levelTarget = timer.getTargetKillsForLevel(1);
     let lastTimeBonus = 0;
+    let lastClearBonus = 0;
+    let level1BossSpawned = false;
+
+    function spawnEnemyOfType(type, xPos, announceText) {
+      if (enemies.length >= 6) return null;
+      const x = xPos !== undefined ? xPos : hazards.getSafeSpawnX();
+      const enemy = new KK.Enemy(type, CONFIG, x, CONFIG.arena.groundY);
+      effects.spawnRing(x, CONFIG.arena.groundY - 28, {
+        startR: 6,
+        endR: 52,
+        color: type === "brute" ? "#ff8559" : "#e0a344",
+        lineWidth: 4,
+        maxLife: 0.32,
+      });
+      if (announceText) {
+        effects.spawnPopup(x, CONFIG.arena.groundY - enemy.height - 24, announceText, {
+          color: type === "brute" ? "#ff9e75" : "#f7d58b",
+          size: 13,
+          maxLife: 1.0,
+        });
+      }
+      enemies.push(enemy);
+      return enemy;
+    }
 
     function spawnInitialEnemies(levelNum) {
       if (levelNum === 1) {
-        // Level 1 Tutorial layout: Goblin & Skeleton positioned near spike beds for easy knockback practice
+        // Stage 1: two Goblins flanking the knight while practicing movement
         enemies = [
-          new KK.Enemy("goblin", CONFIG, 540, CONFIG.arena.groundY),
-          new KK.Enemy("skeleton", CONFIG, 595, CONFIG.arena.groundY),
           new KK.Enemy("goblin", CONFIG, 360, CONFIG.arena.groundY),
+          new KK.Enemy("goblin", CONFIG, 545, CONFIG.arena.groundY),
         ];
       } else {
         enemies = [
@@ -84,22 +107,28 @@
       respawnTimer = 0;
     }
 
+    function pickProgressiveEnemyType(levelNum) {
+      if (levelNum === 1) {
+        // Level 1 progressively introduces Goblin -> Skeleton -> Iron Brute
+        if (tutorial.stepIndex <= 1) return "goblin";
+        if (tutorial.stepIndex === 2) return Math.random() < 0.6 ? "skeleton" : "goblin";
+        return Math.random() < 0.45 ? "brute" : Math.random() < 0.65 ? "skeleton" : "goblin";
+      }
+      const r = Math.random();
+      const bruteChance = Math.min(0.45, 0.22 + (levelNum - 2) * 0.06);
+      if (r < bruteChance) return "brute";
+      if (r < bruteChance + 0.4) return "skeleton";
+      return "goblin";
+    }
+
     function spawnRandomEnemy(preferSide) {
-      if (enemies.length >= 6) return;
-      const types = KK.ENEMY_TYPES;
-      const type = types[Math.floor(Math.random() * types.length)];
+      const maxActive = Math.min(6, 3 + Math.floor((timer.level - 1) / 2));
+      if (enemies.length >= maxActive) return;
+      const type = pickProgressiveEnemyType(timer.level);
       const side =
         preferSide || (knight.x > CONFIG.arena.left + CONFIG.arena.width * 0.5 ? "left" : "right");
       const x = hazards.getSafeSpawnX(side);
-      const enemy = new KK.Enemy(type, CONFIG, x, CONFIG.arena.groundY);
-      effects.spawnRing(x, CONFIG.arena.groundY - 26, {
-        startR: 6,
-        endR: 46,
-        color: "#e0a344",
-        lineWidth: 3.5,
-        maxLife: 0.28,
-      });
-      enemies.push(enemy);
+      spawnEnemyOfType(type, x);
     }
 
     function startLevel(levelNum) {
@@ -107,6 +136,8 @@
       levelKills = 0;
       levelTarget = timer.getTargetKillsForLevel(levelNum);
       lastTimeBonus = 0;
+      lastClearBonus = 0;
+      level1BossSpawned = false;
       defeatHandled = false;
       knight.x = spawnX;
       knight.y = CONFIG.arena.groundY;
@@ -503,7 +534,23 @@
             }
           }
 
-          // Check Level Clear!
+          // Progressive Level 1 wave escalation: spawn Iron Brute mini-boss on Final Trial!
+          if (
+            timer.level === 1 &&
+            tutorial.active &&
+            tutorial.stepIndex === 3 &&
+            !level1BossSpawned
+          ) {
+            level1BossSpawned = true;
+            const spawnSide = knight.x < 480 ? "right" : "left";
+            spawnEnemyOfType(
+              "brute",
+              hazards.getSafeSpawnX(spawnSide),
+              "IRON BRUTE APPROACHES!"
+            );
+          }
+
+          // Check Level Clear & Victory!
           if (!this.knight.dead && levelKills >= levelTarget && this.state.phase === "playing") {
             timer.pause();
             this.state.phase = "level_clear";
@@ -515,14 +562,27 @@
               CONFIG.arena.top + 90,
               "#80f59b"
             );
-            this.effects.addScreenFlash("#f7d58b", 0.25);
+            lastClearBonus = this.score.addPoints(
+              timer.level === 1 ? 250 : 150 + timer.level * 50,
+              this.effects,
+              CONFIG.arena.left + CONFIG.arena.width * 0.5,
+              CONFIG.arena.top + 122,
+              "#f7d58b"
+            );
+            this.effects.addScreenFlash("#f7d58b", 0.28);
             if (KK.audio) KK.audio.playLevelClear();
           }
 
-          // Keep the arena lively while playing
-          if (!this.knight.dead && this.state.phase === "playing" && enemies.length < 3) {
+          // Keep the arena lively while playing (progressive spawn interval)
+          const desiredCount = Math.min(5, 2 + Math.floor((timer.level + 1) / 2));
+          const spawnInterval = Math.max(0.75, 1.35 - (timer.level - 1) * 0.1);
+          if (
+            !this.knight.dead &&
+            this.state.phase === "playing" &&
+            enemies.length < desiredCount
+          ) {
             respawnTimer += dt;
-            if (respawnTimer >= 1.35) {
+            if (respawnTimer >= spawnInterval) {
               respawnTimer = 0;
               spawnRandomEnemy();
             }
@@ -628,34 +688,55 @@
       _renderLevelClearOverlay(ctx) {
         const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
         const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
+        const isFirst = timer.level === 1;
+        const s = this.score.stats;
 
         ctx.save();
-        ctx.fillStyle = "rgba(10, 12, 20, 0.86)";
-        ctx.fillRect(cx - 210, cy - 82, 420, 164);
-        ctx.strokeStyle = "rgba(245, 209, 140, 0.85)";
+        ctx.fillStyle = "rgba(10, 12, 20, 0.88)";
+        ctx.fillRect(cx - 220, cy - 94, 440, 190);
+        ctx.strokeStyle = "rgba(245, 209, 140, 0.88)";
         ctx.lineWidth = 2;
-        ctx.strokeRect(cx - 210, cy - 82, 420, 164);
+        ctx.strokeRect(cx - 220, cy - 94, 440, 190);
 
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.font = '700 28px "Palatino Linotype", Georgia, serif';
-        ctx.fillStyle = "#f7d58b";
-        ctx.fillText(`LEVEL ${timer.level} COMPLETE!`, cx, cy - 48);
-
-        ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.fillStyle = "#80f59b";
-        ctx.fillText(`TIME BONUS: +${lastTimeBonus} PTS (${timer.formatTime()} LEFT)`, cx, cy - 12);
+        ctx.fillText(
+          isFirst ? "TRIAL OF THE RAMPART COMPLETE" : `STAGE ${timer.level} CLEARED`,
+          cx,
+          cy - 70
+        );
 
-        ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.font = '700 30px "Palatino Linotype", Georgia, serif';
+        ctx.fillStyle = "#f7d58b";
+        ctx.fillText(isFirst ? "VICTORY!" : `LEVEL ${timer.level} VICTORY!`, cx, cy - 42);
+
+        ctx.font = '700 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#ffe38f";
+        ctx.fillText(`SCORE: ${this.score.score}`, cx, cy - 8);
+
+        ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#80f59b";
+        ctx.fillText(
+          `CLEAR BONUS: +${lastClearBonus}  ·  TIME BONUS: +${lastTimeBonus} (${timer.formatTime()})`,
+          cx,
+          cy + 16
+        );
+
         ctx.fillStyle = "#efe5ce";
         ctx.fillText(
-          `SCORE: ${this.score.score}  ·  HAZARD KOs: ${this.score.stats.hazardKills}`,
+          `KOs: ${s.defeated}  ·  HAZARD KOs: ${s.hazardKills}  ·  WALL SLAMS: ${s.wallSlams}`,
           cx,
-          cy + 18
+          cy + 38
         );
 
         ctx.fillStyle = "#e0a344";
-        ctx.fillText(`PRESS SPACE OR CLICK FOR LEVEL ${timer.level + 1}`, cx, cy + 52);
+        ctx.fillText(
+          `SPACE / CLICK: LEVEL ${timer.level + 1}   ·   ESC: MAIN MENU`,
+          cx,
+          cy + 68
+        );
         ctx.restore();
       },
       _renderEndOverlay(ctx, isTimeUp) {
@@ -714,7 +795,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 17 · Tutorial Level 1";
+      statusEl.textContent = "Phase 18 · Level 1 & Victory";
     }
 
     loop.start();
