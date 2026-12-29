@@ -167,6 +167,11 @@
           if (effects) {
             effects.addHitstop(phys.hitstopWall);
             effects.addShake(Math.min(11, 5 + impactSpeed * 0.01));
+            if (effects.addScreenFlash) effects.addScreenFlash("#f5b856", 0.16);
+            if (effects.spawnImpactLines) {
+              effects.spawnImpactLines(wallX, body.y - body.height * 0.5, 9, "#ffe596", 34);
+            }
+            if (effects.registerCombo) effects.registerCombo(1);
             effects.spawnRing(wallX, body.y - body.height * 0.5, {
               startR: 6,
               endR: 52,
@@ -189,6 +194,7 @@
               size: 13,
             });
           }
+          if (KK.audio) KK.audio.playWallSlam(impactSpeed);
           if (callbacks && callbacks.onWallSlam) {
             callbacks.onWallSlam(body, slamDmg, impactSpeed);
           }
@@ -317,6 +323,7 @@
               isCharged || isSweetSpot ? phys.hitstopHeavy : phys.hitstopLight
             );
             effects.addShake(isCharged ? 10.5 : isBash ? 7.5 : isSweetSpot ? 8 : 5.5);
+            if (effects.registerCombo) effects.registerCombo(1);
 
             const ringColor = isBash
               ? "#b8e6ff"
@@ -327,6 +334,16 @@
                   : isCharged
                     ? "#fff0b3"
                     : "#f5c267";
+
+            if (isCharged || isSweetSpot || isBash) {
+              if (effects.addScreenFlash) effects.addScreenFlash(ringColor, isCharged ? 0.2 : 0.12);
+              if (effects.spawnImpactLines) {
+                effects.spawnImpactLines(contactX, contactY, isCharged ? 10 : 7, ringColor, isCharged ? 44 : 30);
+              }
+            }
+            if (effects.spawnAfterimage && (isCharged || isBash)) {
+              effects.spawnAfterimage(knight.x - dirX * 14, knight.y, dirX, ringColor);
+            }
 
             effects.spawnRing(contactX, contactY, {
               startR: 6,
@@ -362,6 +379,7 @@
               size: isCharged || isBash || isSweetSpot ? 14 : 12,
             });
           }
+          if (KK.audio) KK.audio.playHit(isCharged || isBash, isSweetSpot);
 
           if (callbacks && callbacks.onHit) {
             callbacks.onHit(enemy, hitbox, isSweetSpot);
@@ -468,6 +486,8 @@
     _triggerChainFx(x, y, dirX, effects) {
       if (!effects) return;
       effects.addShake(5);
+      if (effects.registerCombo) effects.registerCombo(1);
+      if (KK.audio) KK.audio.playChain();
       effects.spawnRing(x, y, {
         startR: 4,
         endR: 38,
@@ -531,6 +551,7 @@
             });
             effects.spawnPopup(sx, sy - 28, "BLOCKED!", { color: "#c8e6ff", size: 12 });
           }
+          if (KK.audio) KK.audio.playGuardBlock();
           if (callbacks && callbacks.onGuardBlock) {
             callbacks.onGuardBlock(enemy);
           }
@@ -538,6 +559,7 @@
           if (effects) {
             effects.addHitstop(0.045);
             effects.addShake(7);
+            if (effects.addScreenFlash) effects.addScreenFlash("#ff4f3f", 0.24);
             effects.spawnRing(knight.x, knight.y - 34, {
               startR: 6,
               endR: 44,
@@ -557,6 +579,7 @@
               size: 14,
             });
           }
+          if (KK.audio) KK.audio.playHurt();
           if (callbacks && callbacks.onKnightHit) {
             callbacks.onKnightHit(enemy, atkBox.damage);
           }

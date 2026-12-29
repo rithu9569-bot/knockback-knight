@@ -5,7 +5,8 @@
 
   /**
    * Manages juicy combat feedback: camera shake, hitstop freeze frames,
-   * expanding shockwave rings, debris/sparks, and floating callout text.
+   * screen-edge impact flashes, slash speed-lines, shockwave rings,
+   * sparks/dust/debris, afterimages, floating callouts, and combo counter.
    */
   class EffectsManager {
     constructor() {
@@ -13,9 +14,20 @@
       this.shakeMagnitude = 0;
       this.shakeX = 0;
       this.shakeY = 0;
+      this.flashColor = "#ffe8a3";
+      this.flashAlpha = 0;
+
       this.rings = [];
       this.particles = [];
       this.popups = [];
+      this.slashLines = [];
+      this.afterimages = [];
+
+      // Active combat combo tracker
+      this.comboCount = 0;
+      this.comboTimer = 0;
+      this.comboMaxWindow = 3.2;
+      this.comboPulse = 0;
     }
 
     reset() {
@@ -23,9 +35,15 @@
       this.shakeMagnitude = 0;
       this.shakeX = 0;
       this.shakeY = 0;
+      this.flashAlpha = 0;
       this.rings.length = 0;
       this.particles.length = 0;
       this.popups.length = 0;
+      this.slashLines.length = 0;
+      this.afterimages.length = 0;
+      this.comboCount = 0;
+      this.comboTimer = 0;
+      this.comboPulse = 0;
     }
 
     addHitstop(duration) {
@@ -34,6 +52,46 @@
 
     addShake(amount) {
       this.shakeMagnitude = Math.min(18, Math.max(this.shakeMagnitude, amount));
+    }
+
+    addScreenFlash(color, alpha) {
+      this.flashColor = color || "#ffe8a3";
+      this.flashAlpha = Math.max(this.flashAlpha, alpha || 0.24);
+    }
+
+    registerCombo(points) {
+      this.comboCount += points || 1;
+      this.comboTimer = this.comboMaxWindow;
+      this.comboPulse = 1;
+    }
+
+    spawnImpactLines(x, y, count, color, length) {
+      const n = count || 8;
+      const baseLen = length || 36;
+      for (let i = 0; i < n; i++) {
+        const angle = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.35;
+        this.slashLines.push({
+          x,
+          y,
+          angle,
+          innerR: 8 + Math.random() * 6,
+          len: baseLen * (0.7 + Math.random() * 0.6),
+          color: color || "#fff2c2",
+          life: 0,
+          maxLife: 0.14 + Math.random() * 0.08,
+        });
+      }
+    }
+
+    spawnAfterimage(x, y, facing, color) {
+      this.afterimages.push({
+        x,
+        y,
+        facing,
+        color: color || "#f5c267",
+        life: 0,
+        maxLife: 0.18,
+      });
     }
 
     isFrozen() {
@@ -119,11 +177,37 @@
         this.shakeY = 0;
       }
 
+      if (this.flashAlpha > 0) {
+        this.flashAlpha = Math.max(0, this.flashAlpha - dt * 1.9);
+      }
+
+      if (this.comboTimer > 0) {
+        this.comboTimer -= dt;
+        if (this.comboTimer <= 0) {
+          this.comboCount = 0;
+          this.comboTimer = 0;
+        }
+      }
+      if (this.comboPulse > 0) {
+        this.comboPulse = Math.max(0, this.comboPulse - dt * 4.5);
+      }
+
       for (let i = this.rings.length - 1; i >= 0; i--) {
-        const r = this.rings[i];
-        r.life += dt;
-        if (r.life >= r.maxLife) {
-          this.rings.splice(i, 1);
+        this.rings[i].life += dt;
+        if (this.rings[i].life >= this.rings[i].maxLife) this.rings.splice(i, 1);
+      }
+
+      for (let i = this.slashLines.length - 1; i >= 0; i--) {
+        this.slashLines[i].life += dt;
+        if (this.slashLines[i].life >= this.slashLines[i].maxLife) {
+          this.slashLines.splice(i, 1);
+        }
+      }
+
+      for (let i = this.afterimages.length - 1; i >= 0; i--) {
+        this.afterimages[i].life += dt;
+        if (this.afterimages[i].life >= this.afterimages[i].maxLife) {
+          this.afterimages.splice(i, 1);
         }
       }
 
@@ -157,6 +241,21 @@
     }
 
     render(ctx) {
+      // Knight lunge afterimages
+      for (let i = 0; i < this.afterimages.length; i++) {
+        const a = this.afterimages[i];
+        const t = a.life / a.maxLife;
+        ctx.save();
+        ctx.globalAlpha = (1 - t) * 0.28;
+        ctx.fillStyle = a.color;
+        ctx.translate(a.x, a.y);
+        ctx.scale(a.facing, 1);
+        ctx.beginPath();
+        ctx.ellipse(-2, -34, 15, 29, 0.14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Shockwave rings
       for (let i = 0; i < this.rings.length; i++) {
         const r = this.rings[i];
@@ -172,6 +271,26 @@
         ctx.lineWidth = Math.max(1, r.lineWidth * (1 - t * 0.72));
         ctx.beginPath();
         ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Crisp radiating impact lines
+      for (let i = 0; i < this.slashLines.length; i++) {
+        const l = this.slashLines[i];
+        const t = l.life / l.maxLife;
+        const start = l.innerR + t * 22;
+        const end = start + l.len * (1 - t * 0.45);
+        ctx.save();
+        ctx.translate(l.x, l.y);
+        ctx.rotate(l.angle);
+        ctx.strokeStyle = l.color;
+        ctx.globalAlpha = (1 - t) * 0.92;
+        ctx.lineWidth = Math.max(1, 2.8 * (1 - t * 0.6));
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(start, 0);
+        ctx.lineTo(end, 0);
         ctx.stroke();
         ctx.restore();
       }
@@ -220,6 +339,61 @@
         ctx.fillText(pop.text, 0, 1.5);
         ctx.fillStyle = pop.color;
         ctx.fillText(pop.text, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    /**
+     * Renders screen-space overlays (impact edge flash & live combo badge).
+     */
+    renderScreenFeedback(ctx, config) {
+      const { width, height, arena } = config;
+
+      if (this.flashAlpha > 0.01) {
+        ctx.save();
+        const grad = ctx.createRadialGradient(
+          width * 0.5,
+          height * 0.5,
+          width * 0.25,
+          width * 0.5,
+          height * 0.5,
+          width * 0.62
+        );
+        grad.addColorStop(0, "rgba(0,0,0,0)");
+        grad.addColorStop(1, this.flashColor);
+        ctx.globalAlpha = this.flashAlpha;
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
+
+      // Dynamic combo badge when chaining 2+ hits, slams, or hazard KOs
+      if (this.comboCount >= 2) {
+        const bx = arena.right - 26;
+        const by = arena.top + 38;
+        const scale = 1 + this.comboPulse * 0.24;
+        const ratio = Math.max(0, Math.min(1, this.comboTimer / this.comboMaxWindow));
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.scale(scale, scale);
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.font = '800 26px "Palatino Linotype", Georgia, serif';
+        ctx.fillStyle = "rgba(10, 10, 18, 0.72)";
+        ctx.fillText(`${this.comboCount}×`, 0, 2);
+        ctx.fillStyle = this.comboCount >= 5 ? "#fff0b3" : "#f5c267";
+        ctx.fillText(`${this.comboCount}×`, 0, 0);
+
+        ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.fillStyle = "#efe5ce";
+        ctx.fillText("COMBO", 0, 18);
+
+        // Thin decay bar under combo label
+        ctx.fillStyle = "rgba(12, 14, 22, 0.7)";
+        ctx.fillRect(-58, 25, 58, 3);
+        ctx.fillStyle = "#e0a344";
+        ctx.fillRect(-58 * ratio, 25, 58 * ratio, 3);
         ctx.restore();
       }
     }

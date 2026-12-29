@@ -453,6 +453,7 @@
           if (this.chargeRatio >= 1 && !this.fullChargeFlashed) {
             this.fullChargeFlashed = true;
             this._spawnSlashSparks();
+            if (KK.audio) KK.audio.playFullCharge();
           }
           if (this.chargeTime > 0.15 && Math.random() < 0.4) {
             this._spawnChargeSpark();
@@ -480,6 +481,15 @@
             this.scaleX = isBash ? 1.18 : 1.12 + this.chargeRatio * 0.08;
             this.scaleY = isBash ? 0.88 : 0.91 - this.chargeRatio * 0.06;
             this._spawnSlashSparks();
+            if (this.grounded) {
+              this._spawnDust(this.x - this.facing * 12, this.y, isBash ? 7 : 5, isBash ? 110 : 80);
+            }
+            if (KK.audio) {
+              KK.audio.playSwing(
+                this.chargeRatio >= this.spec.attackChargeMinBonus,
+                this.attackMode
+              );
+            }
           }
         } else if (this.attackTimer < tTotal) {
           this.attackPhase = "recovery";
@@ -547,6 +557,7 @@
         this.scaleX = 0.86;
         this.scaleY = 1.16;
         this._spawnDust(this.x, this.y, 6, 70);
+        if (KK.audio) KK.audio.playJump();
       }
 
       // Dynamic gravity: apex hang boost, variable jump release, and fast-fall
@@ -638,6 +649,7 @@
           this.scaleX = hardLand ? 1.24 : 1.18;
           this.scaleY = hardLand ? 0.79 : 0.84;
           this._spawnDust(this.x, this.y, hardLand ? 10 : 7, hardLand ? 125 : 95);
+          if (KK.audio) KK.audio.playLand(hardLand);
         }
         this.vy = 0;
         this.grounded = true;
@@ -654,6 +666,7 @@
           this.scaleX = hardLand ? 1.24 : 1.18;
           this.scaleY = hardLand ? 0.79 : 0.84;
           this._spawnDust(this.x, this.y, hardLand ? 10 : 7, hardLand ? 125 : 95);
+          if (KK.audio) KK.audio.playLand(hardLand);
         }
         this.vy = 0;
         this.grounded = true;

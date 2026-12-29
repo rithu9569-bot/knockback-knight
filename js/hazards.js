@@ -146,6 +146,8 @@
           if (effects) {
             effects.addHitstop(0.055);
             effects.addShake(9);
+            if (effects.addScreenFlash) effects.addScreenFlash("#ff7e36", 0.22);
+            if (effects.registerCombo) effects.registerCombo(1);
             const fxX = pit ? pit.x + pit.width * 0.5 : enemy.x;
             effects.spawnRing(fxX, groundY + 12, {
               startR: 10,
@@ -170,6 +172,7 @@
               maxLife: 0.9,
             });
           }
+          if (KK.audio) KK.audio.playPitKill();
           if (callbacks && callbacks.onHazardKill) {
             callbacks.onHazardKill(enemy, "pit");
           }
@@ -191,6 +194,11 @@
           if (effects) {
             effects.addHitstop(0.06);
             effects.addShake(9.5);
+            if (effects.addScreenFlash) effects.addScreenFlash("#ff5947", 0.22);
+            if (effects.spawnImpactLines) {
+              effects.spawnImpactLines(enemy.x, groundY - sp.height * 0.6, 10, "#ff927a", 34);
+            }
+            if (effects.registerCombo) effects.registerCombo(1);
             const cx = enemy.x;
             const cy = groundY - sp.height * 0.6;
             effects.spawnRing(cx, cy, {
@@ -214,6 +222,7 @@
               maxLife: 0.85,
             });
           }
+          if (KK.audio) KK.audio.playSpikeKill();
           if (callbacks && callbacks.onHazardKill) {
             callbacks.onHazardKill(enemy, "spikes");
           }

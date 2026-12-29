@@ -22,6 +22,7 @@
       spawn: document.getElementById("key-spawn"),
       reset: document.getElementById("key-reset"),
       hitbox: document.getElementById("key-hitbox"),
+      mute: document.getElementById("key-mute"),
     };
 
     const gameCanvas = new KK.GameCanvas(canvasEl, CONFIG);
@@ -83,6 +84,13 @@
 
     spawnInitialEnemies();
 
+    // Unlock Web Audio cleanly on the first keyboard or pointer gesture
+    const unlockAudio = () => {
+      if (KK.audio) KK.audio.unlock();
+    };
+    window.addEventListener("keydown", unlockAudio, { once: true });
+    canvasEl.addEventListener("pointerdown", unlockAudio, { once: true });
+
     // Pointer support: hold to charge knockback, release to slash!
     canvasEl.addEventListener("pointerdown", (event) => {
       if (event.button === 0) {
@@ -113,6 +121,7 @@
       if (keyEls.spawn) keyEls.spawn.classList.toggle("is-active", activeInput.isDown("KeyE"));
       if (keyEls.reset) keyEls.reset.classList.toggle("is-active", activeInput.isDown("KeyR"));
       if (keyEls.hitbox) keyEls.hitbox.classList.toggle("is-active", game.debugColliders);
+      if (keyEls.mute && KK.audio) keyEls.mute.classList.toggle("is-active", KK.audio.muted);
     }
 
     const game = {
@@ -148,6 +157,10 @@
         }
         if (this.input.wasPressed("KeyH")) {
           this.debugColliders = !this.debugColliders;
+        }
+        if (this.input.wasPressed("KeyM") && KK.audio) {
+          KK.audio.unlock();
+          KK.audio.toggleMute();
         }
 
         // Freeze entity simulation briefly during hitstop for punchy impact feel
@@ -206,6 +219,7 @@
             const e = enemies[i];
             if (e.dead) {
               stats.defeated += 1;
+              if (KK.audio) KK.audio.playEnemyKO();
               this.effects.spawnBurst(e.x, Math.min(e.y, CONFIG.arena.groundY) - e.height * 0.5, 16, {
                 kind: "debris",
                 color: e.spec.debrisColor,
@@ -295,6 +309,13 @@
           KK.Collision.renderDebugOverlay(ctx, this);
         }
 
+        ctx.restore();
+
+        // Screen-space impact edge flashes & combo counter badge
+        if (this.effects.renderScreenFeedback) {
+          this.effects.renderScreenFeedback(ctx, CONFIG);
+        }
+
         if (this.knight.dead) {
           const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
           const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
@@ -314,8 +335,6 @@
           ctx.fillText("PRESS R TO RESET ARENA", cx, cy + 20);
           ctx.restore();
         }
-
-        ctx.restore();
       },
     };
 
@@ -330,7 +349,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 10 · Collision Detection";
+      statusEl.textContent = "Phase 11 · Combat Feedback";
     }
 
     loop.start();
