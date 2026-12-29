@@ -53,6 +53,7 @@
     const hazards = new KK.HazardSystem(CONFIG);
     const score = new KK.ScoreManager(CONFIG);
     const timer = new KK.LevelTimer(CONFIG);
+    const tutorial = new KK.TutorialManager(CONFIG);
 
     // Spawn the Knight safely on the wide central moonlit deck.
     const spawnX = 450;
@@ -65,12 +66,21 @@
     let levelTarget = timer.getTargetKillsForLevel(1);
     let lastTimeBonus = 0;
 
-    function spawnInitialEnemies() {
-      enemies = [
-        new KK.Enemy("brute", CONFIG, 365, CONFIG.arena.groundY),
-        new KK.Enemy("goblin", CONFIG, 535, CONFIG.arena.groundY),
-        new KK.Enemy("skeleton", CONFIG, 590, CONFIG.arena.groundY),
-      ];
+    function spawnInitialEnemies(levelNum) {
+      if (levelNum === 1) {
+        // Level 1 Tutorial layout: Goblin & Skeleton positioned near spike beds for easy knockback practice
+        enemies = [
+          new KK.Enemy("goblin", CONFIG, 540, CONFIG.arena.groundY),
+          new KK.Enemy("skeleton", CONFIG, 595, CONFIG.arena.groundY),
+          new KK.Enemy("goblin", CONFIG, 360, CONFIG.arena.groundY),
+        ];
+      } else {
+        enemies = [
+          new KK.Enemy("brute", CONFIG, 365, CONFIG.arena.groundY),
+          new KK.Enemy("goblin", CONFIG, 535, CONFIG.arena.groundY),
+          new KK.Enemy("skeleton", CONFIG, 590, CONFIG.arena.groundY),
+        ];
+      }
       respawnTimer = 0;
     }
 
@@ -107,8 +117,11 @@
       knight.invulnTimer = 0.6;
       if (levelNum > 1) {
         knight.heal(CONFIG.level.interLevelHeal || 20);
+        tutorial.stop();
+      } else {
+        tutorial.start();
       }
-      spawnInitialEnemies();
+      spawnInitialEnemies(levelNum);
       game.state.phase = "playing";
       timer.resume();
     }
@@ -117,10 +130,11 @@
       game.state.phase = "menu";
       game.state.activeModal = "none";
       timer.pause();
+      tutorial.stop();
       knight.reset(spawnX, CONFIG.arena.groundY);
       effects.reset();
       score.reset();
-      spawnInitialEnemies();
+      spawnInitialEnemies(1);
       syncMenuVisibility();
     }
 
@@ -261,6 +275,7 @@
       effects,
       score,
       timer,
+      tutorial,
       get stats() {
         return score.stats;
       },
@@ -339,6 +354,9 @@
         if (this.input.wasPressed("KeyE") && !this.knight.dead) {
           spawnRandomEnemy();
         }
+        if (this.input.wasPressed("Tab") && this.tutorial.active) {
+          this.tutorial.skipToFinal();
+        }
 
         // Start level countdown timer once player acts on title screen
         if (this.knight.hasInteracted && this.state.phase === "title") {
@@ -366,6 +384,7 @@
         if (!this.effects.isFrozen() && this.state.phase !== "time_up") {
           if (!this.knight.dead) {
             this.knight.update(dt, this.input, this.hazards);
+            this.tutorial.update(dt, this.knight, this.effects);
 
             // Resolve controlled knockback sword attack against nearby enemies
             KK.Physics.resolveKnightAttack(
@@ -376,6 +395,7 @@
               {
                 onHit: (enemy, _hitbox, isSweetSpot) => {
                   this.score.recordHit(enemy, isSweetSpot, this.effects);
+                  this.tutorial.recordKnockbackHit();
                 },
               }
             );
@@ -403,9 +423,10 @@
             }
           }
 
-          // Update enemies & wall-slam physics (with hazard pit & avoidance awareness)
+          // Update enemies & wall-slam physics (stay passive during Tutorial Step 1)
+          const aiTarget = this.tutorial.isPassiveWarmup() ? null : this.knight;
           for (let i = 0; i < enemies.length; i++) {
-            enemies[i].update(dt, this.knight, this.effects, {
+            enemies[i].update(dt, aiTarget, this.effects, {
               hazards: this.hazards,
               onWallSlam: (enemy) => {
                 this.score.recordWallSlam(enemy, this.effects);
@@ -426,6 +447,7 @@
               if (!enemy.scored) {
                 enemy.scored = true;
                 this.score.recordEnemyDefeat(enemy, cause, this.effects, this.knight);
+                this.tutorial.recordHazardKill();
               }
             },
           });
@@ -593,6 +615,10 @@
           this.effects.renderScreenFeedback(ctx, CONFIG);
         }
 
+        if (this.state.phase === "playing") {
+          this.tutorial.render(ctx, this.hazards);
+        }
+
         if (this.state.phase === "level_clear") {
           this._renderLevelClearOverlay(ctx);
         } else if (this.state.phase === "time_up" || this.knight.dead) {
@@ -688,7 +714,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 16 · Main Menu";
+      statusEl.textContent = "Phase 17 · Tutorial Level 1";
     }
 
     loop.start();

@@ -21,6 +21,9 @@
 
     getDurationForLevel(levelNumber) {
       const lvl = Math.max(1, levelNumber || 1);
+      if (lvl === 1 && this.spec.tutorialDuration) {
+        return this.spec.tutorialDuration;
+      }
       return Math.min(
         this.spec.maxDuration,
         this.spec.baseDuration + (lvl - 1) * this.spec.durationIncrement
@@ -29,6 +32,9 @@
 
     getTargetKillsForLevel(levelNumber) {
       const lvl = Math.max(1, levelNumber || 1);
+      if (lvl === 1 && this.spec.tutorialTargetKills) {
+        return this.spec.tutorialTargetKills;
+      }
       return this.spec.baseTargetKills + (lvl - 1) * this.spec.targetIncrement;
     }
 

@@ -159,8 +159,10 @@
       timeBonusPerSecond: 15,
     }),
 
-    // Level & countdown timer settings (Phase 14).
+    // Level & countdown timer settings (Phase 14 & Phase 17 tutorial).
     level: Object.freeze({
+      tutorialDuration: 75,
+      tutorialTargetKills: 5,
       baseDuration: 60,
       durationIncrement: 5,
       maxDuration: 90,
