@@ -7,25 +7,113 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <main class="game-shell" aria-label="Knockback Knight game viewport">
-    <div id="game-container" class="game-container">
-      <canvas
-        id="game-canvas"
-        width="960"
-        height="540"
-        aria-label="Knockback Knight game canvas"
-      >
-        Your browser does not support the HTML5 canvas element.
-      </canvas>
+  <main class="game-shell" aria-label="Knockback Knight game layout">
+    <!-- Medieval fantasy title header -->
+    <header class="game-header">
+      <div class="title-ornament title-ornament-left" aria-hidden="true"></div>
 
-      <!-- Overlay container reserved for HUD, menus, and status screens -->
-      <div id="ui-layer" class="ui-layer" aria-hidden="true"></div>
-    </div>
+      <div class="title-crest">
+        <svg
+          class="crest-emblem"
+          viewBox="0 0 48 48"
+          width="36"
+          height="36"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <!-- Crossed blades behind shield -->
+          <path
+            d="M8 8 L40 40 M40 8 L8 40"
+            stroke="#c9b489"
+            stroke-width="3.2"
+            stroke-linecap="round"
+          />
+          <path
+            d="M11 16 L16 11 M37 16 L32 11"
+            stroke="#e8a84c"
+            stroke-width="2.4"
+            stroke-linecap="round"
+          />
+          <!-- Heraldic shield -->
+          <path
+            d="M24 7 L37 12 V24 C37 32.5 31.2 38.6 24 42 C16.8 38.6 11 32.5 11 24 V12 Z"
+            fill="#6f1d28"
+            stroke="#e8a84c"
+            stroke-width="2.4"
+            stroke-linejoin="round"
+          />
+          <!-- Inner chevron highlight -->
+          <path
+            d="M17 24 L24 17 L31 24 L24 31 Z"
+            fill="none"
+            stroke="#f5d18c"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+          />
+          <circle cx="24" cy="24" r="2.2" fill="#f5d18c" />
+        </svg>
 
-    <footer class="game-meta">
-      <span class="meta-title">Knockback Knight</span>
-      <span class="meta-sep" aria-hidden="true">&middot;</span>
-      <span id="meta-status">Canvas Ready (960 &times; 540)</span>
+        <div class="title-text">
+          <h1 class="game-title">Knockback Knight</h1>
+          <p class="game-subtitle">Rampart Arena</p>
+        </div>
+      </div>
+
+      <div class="title-ornament title-ornament-right" aria-hidden="true"></div>
+    </header>
+
+    <!-- Ornate game viewport frame -->
+    <section class="viewport-frame" aria-label="Game arena viewport">
+      <span class="frame-corner frame-corner-tl" aria-hidden="true"></span>
+      <span class="frame-corner frame-corner-tr" aria-hidden="true"></span>
+      <span class="frame-corner frame-corner-bl" aria-hidden="true"></span>
+      <span class="frame-corner frame-corner-br" aria-hidden="true"></span>
+
+      <div id="game-container" class="game-container">
+        <canvas
+          id="game-canvas"
+          width="960"
+          height="540"
+          aria-label="Knockback Knight arena canvas"
+        >
+          Your browser does not support the HTML5 canvas element.
+        </canvas>
+
+        <!-- Overlay container reserved for Phase 3+ HUD, menus, and status plaques -->
+        <div id="ui-layer" class="ui-layer" aria-hidden="true">
+          <div class="hud-top">
+            <div class="hud-plaque">
+              <span class="hud-label">Arena</span>
+              <span class="hud-value">High Battlement</span>
+            </div>
+            <div class="hud-plaque hud-plaque-center">
+              <span class="hud-dot" aria-hidden="true"></span>
+              <span id="hud-phase" class="hud-value">Ready for Battle</span>
+            </div>
+            <div class="hud-plaque hud-plaque-right">
+              <span class="hud-label">Bounds</span>
+              <span id="hud-bounds" class="hud-value">784 &times; 378</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Compact themed status & control legend footer -->
+    <footer class="game-footer">
+      <span class="footer-item">
+        <kbd>A</kbd><kbd>D</kbd> Move
+      </span>
+      <span class="footer-sep" aria-hidden="true">&diams;</span>
+      <span class="footer-item">
+        <kbd>Space</kbd> Jump
+      </span>
+      <span class="footer-sep" aria-hidden="true">&diams;</span>
+      <span class="footer-item">
+        <kbd>J</kbd> Knockback Strike
+      </span>
+      <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
+      <span id="meta-status" class="footer-status">Phase 2 &middot; Arena Design</span>
     </footer>
   </main>
 
@@ -33,6 +121,7 @@
   <script src="js/config.js"></script>
   <script src="js/canvas.js"></script>
   <script src="js/input.js"></script>
+  <script src="js/scene.js"></script>
   <script src="js/loop.js"></script>
   <script src="js/main.js"></script>
 </body>
