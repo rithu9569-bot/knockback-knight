@@ -85,6 +85,29 @@
       // Movement feedback flags
       this.fastFalling = false;
       this.skidCooldown = 0;
+
+      // Health & damage feedback
+      this.maxHp = this.spec.maxHp || 100;
+      this.hp = this.maxHp;
+      this.invulnTimer = 0;
+      this.hurtFlashTimer = 0;
+      this.dead = false;
+    }
+
+    takeDamage(amount, dirX) {
+      if (this.dead || this.invulnTimer > 0) return false;
+      this.hp = Math.max(0, this.hp - amount);
+      this.invulnTimer = this.spec.invulnDuration || 0.72;
+      this.hurtFlashTimer = 0.16;
+      this.vx = (dirX || -this.facing) * 210;
+      this.vy = -190;
+      this.grounded = false;
+      this.scaleX = 0.84;
+      this.scaleY = 1.18;
+      if (this.hp <= 0) {
+        this.dead = true;
+      }
+      return true;
     }
 
     reset(x, y) {
@@ -111,6 +134,10 @@
       this.fullChargeFlashed = false;
       this.guarding = false;
       this.fastFalling = false;
+      this.hp = this.maxHp;
+      this.invulnTimer = 0;
+      this.hurtFlashTimer = 0;
+      this.dead = false;
       this.particles.length = 0;
       this.capeLagX = 0;
       this.capeLagY = 0;
@@ -354,6 +381,12 @@
       }
       if (this.skidCooldown > 0) {
         this.skidCooldown = Math.max(0, this.skidCooldown - dt);
+      }
+      if (this.invulnTimer > 0) {
+        this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      }
+      if (this.hurtFlashTimer > 0) {
+        this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - dt);
       }
 
       // Start controlled knockback attack (Guard + J = instant Shield Bash!)
@@ -709,6 +742,10 @@
 
       ctx.save();
       ctx.translate(this.x, this.y);
+      // Subtle invulnerability blink after taking enemy damage
+      if (this.invulnTimer > 0 && Math.floor(this.invulnTimer * 18) % 2 === 0 && !this.dead) {
+        ctx.globalAlpha = 0.62;
+      }
       ctx.scale(this.facing * this.scaleX, this.scaleY);
 
       // Subtle lean around feet/hips
@@ -758,6 +795,16 @@
         (this.attackPhase === "windup" || this.attackPhase === "charge")
       ) {
         this._drawWindupGlint(ctx);
+      }
+
+      // Brief impact flash overlay when struck by an enemy
+      if (this.hurtFlashTimer > 0) {
+        ctx.globalAlpha = Math.min(0.65, this.hurtFlashTimer * 4.5);
+        ctx.fillStyle = "#ffdfd8";
+        ctx.beginPath();
+        ctx.ellipse(0, -34, 22, 34, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
       }
 
       ctx.restore();

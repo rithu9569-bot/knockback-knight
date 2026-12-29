@@ -58,10 +58,18 @@
       const halfW = body.width * 0.5;
       const inKnockback = body.knockbackTimer > 0;
 
-      // Horizontal damping (lower friction during hitstun so enemies skid!)
+      // Horizontal damping (lower friction during hitstun so enemies skid;
+      // voluntary patrol/chase/attack movement preserves AI velocity cleanly).
       if (body.grounded) {
-        const friction = inKnockback ? phys.hitstunFriction : phys.normalFriction;
-        body.vx = moveToward(body.vx, 0, friction * dt);
+        const aiDriving =
+          !inKnockback &&
+          (body.state === "patrol" ||
+            body.state === "chase" ||
+            body.state === "attack");
+        if (!aiDriving) {
+          const friction = inKnockback ? phys.hitstunFriction : phys.normalFriction;
+          body.vx = moveToward(body.vx, 0, friction * dt);
+        }
       } else {
         body.vx = moveToward(body.vx, 0, phys.airDrag * dt);
       }
@@ -180,7 +188,7 @@
 
       for (let i = 0; i < enemies.length; i++) {
         const enemy = enemies[i];
-        if (enemy.dead || enemy.lastHitAttackId === hitbox.attackId) continue;
+        if (enemy.dead || enemy.dying || enemy.lastHitAttackId === hitbox.attackId) continue;
 
         if (rectsOverlap(hitbox, enemy.getBodyHitbox())) {
           enemy.lastHitAttackId = hitbox.attackId;
@@ -333,16 +341,96 @@
     },
 
     /**
-     * Resolves enemy contact against the knight (deflecting & pushing enemies
-     * back when the knight holds Shield Guard with K/Shift).
+     * Resolves active enemy melee attacks against the knight, honoring Shield Guard
+     * blocks (counter-pushing attackers) and knight invulnerability frames.
      */
-    resolveEnemyVsKnight(knight, enemies, config, effects, callbacks) {
+    resolveEnemyAttacks(enemies, knight, config, effects, callbacks) {
+      if (knight.dead) return;
       const phys = config.physics;
       const knightBox = knight.getBodyHitbox();
 
       for (let i = 0; i < enemies.length; i++) {
         const enemy = enemies[i];
-        if (enemy.dead || enemy.knockbackTimer > 0) continue;
+        if (enemy.dead || enemy.dying || enemy.attackHitApplied) continue;
+        const atkBox = enemy.getAttackHitbox();
+        if (!atkBox) continue;
+
+        if (!rectsOverlap(atkBox, knightBox)) continue;
+        enemy.attackHitApplied = true;
+
+        const dirFromKnight = enemy.x >= knight.x ? 1 : -1;
+
+        if (knight.guarding) {
+          this.applyKnockback(enemy, dirFromKnight, phys.guardCounterKnockback * 1.15, 190, {
+            hitstun: 0.36,
+          });
+          knight.vx = -dirFromKnight * 90;
+          if (effects) {
+            effects.addHitstop(0.04);
+            effects.addShake(4.8);
+            const sx = knight.x + knight.facing * 20;
+            const sy = knight.y - 34;
+            effects.spawnRing(sx, sy, {
+              startR: 6,
+              endR: 42,
+              color: "#c8e6ff",
+              lineWidth: 4.5,
+              maxLife: 0.2,
+            });
+            effects.spawnBurst(sx, sy, 11, {
+              color: "#ffe4a0",
+              dirX: dirFromKnight,
+              spread: 1.6,
+              speedMin: 100,
+              speedMax: 240,
+            });
+            effects.spawnPopup(sx, sy - 28, "BLOCKED!", { color: "#c8e6ff", size: 12 });
+          }
+          if (callbacks && callbacks.onGuardBlock) {
+            callbacks.onGuardBlock(enemy);
+          }
+        } else if (knight.takeDamage(atkBox.damage, atkBox.facing)) {
+          if (effects) {
+            effects.addHitstop(0.045);
+            effects.addShake(7);
+            effects.spawnRing(knight.x, knight.y - 34, {
+              startR: 6,
+              endR: 44,
+              color: "#ff7e6b",
+              lineWidth: 4,
+              maxLife: 0.2,
+            });
+            effects.spawnBurst(knight.x, knight.y - 34, 10, {
+              color: "#ff9a85",
+              dirX: atkBox.facing,
+              spread: 1.7,
+              speedMin: 90,
+              speedMax: 230,
+            });
+            effects.spawnPopup(knight.x, knight.y - knight.height - 14, `-${atkBox.damage}`, {
+              color: "#ff8c7a",
+              size: 14,
+            });
+          }
+          if (callbacks && callbacks.onKnightHit) {
+            callbacks.onKnightHit(enemy, atkBox.damage);
+          }
+        }
+      }
+    },
+
+    /**
+     * Resolves enemy contact against the knight (deflecting & pushing enemies
+     * back when the knight holds Shield Guard with K/Shift).
+     */
+    resolveEnemyVsKnight(knight, enemies, config, effects, callbacks) {
+      if (knight.dead) return;
+      const phys = config.physics;
+      const knightBox = knight.getBodyHitbox();
+
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (enemy.dead || enemy.dying || enemy.knockbackTimer > 0) continue;
 
         if (!rectsOverlap(knightBox, enemy.getBodyHitbox())) continue;
 

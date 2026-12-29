@@ -275,6 +275,28 @@ body {
   opacity: 0.92;
 }
 
+.hud-hp-plaque {
+  gap: 8px;
+}
+
+.hud-hp-bar {
+  position: relative;
+  display: inline-block;
+  width: 82px;
+  height: 8px;
+  border-radius: 3px;
+  background: rgba(10, 11, 18, 0.9);
+  border: 1px solid rgba(224, 163, 68, 0.35);
+  overflow: hidden;
+}
+
+.hud-hp-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b82f3c 0%, #e45c4b 70%, #f5a35b 100%);
+  transition: width 120ms ease-out;
+}
+
 .hud-dot {
   width: 7px;
   height: 7px;

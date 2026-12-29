@@ -82,9 +82,12 @@
         <!-- Overlay container reserved for HUD, menus, and status plaques -->
         <div id="ui-layer" class="ui-layer" aria-hidden="true">
           <div class="hud-top">
-            <div class="hud-plaque">
-              <span class="hud-label">Arena</span>
-              <span class="hud-value">High Battlement</span>
+            <div class="hud-plaque hud-hp-plaque">
+              <span class="hud-label">HP</span>
+              <span class="hud-hp-bar" aria-hidden="true">
+                <span id="hud-hp-fill" class="hud-hp-fill" style="width: 100%"></span>
+              </span>
+              <span id="hud-hp-text" class="hud-value">100</span>
             </div>
             <div class="hud-plaque hud-plaque-center">
               <span class="hud-dot" aria-hidden="true"></span>
@@ -129,7 +132,7 @@
         <kbd id="key-reset">R</kbd> Reset
       </span>
       <span class="footer-sep footer-sep-status" aria-hidden="true">&diams;</span>
-      <span id="meta-status" class="footer-status">Phase 6 &middot; Knockback Mechanic</span>
+      <span id="meta-status" class="footer-status">Phase 7 &middot; Enemy Characters</span>
     </footer>
   </main>
 

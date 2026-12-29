@@ -10,14 +10,22 @@
       height: 44,
       mass: 0.78,
       maxHp: 56,
-      moveSpeed: 96,
-      preferDist: 78,
+      moveSpeed: 102,
+      patrolSpeed: 52,
+      attackRange: 44,
+      attackDamage: 8,
+      attackWindup: 0.42,
+      attackActive: 0.14,
+      attackRecovery: 0.34,
+      attackCooldown: 1.15,
+      hopCooldown: 2.3,
       bodyColor: "#537544",
       bodyDark: "#314828",
       clothColor: "#6d3b2c",
       accentColor: "#b88a4a",
       eyeColor: "#ffd86b",
       debrisColor: "#607d4f",
+      badgeColor: "#89c964",
     },
     skeleton: {
       name: "Skeleton",
@@ -25,14 +33,22 @@
       height: 58,
       mass: 1.0,
       maxHp: 74,
-      moveSpeed: 74,
-      preferDist: 86,
+      moveSpeed: 76,
+      patrolSpeed: 40,
+      attackRange: 54,
+      attackDamage: 12,
+      attackWindup: 0.5,
+      attackActive: 0.15,
+      attackRecovery: 0.4,
+      attackCooldown: 1.35,
+      hopCooldown: 0,
       bodyColor: "#d9d2bf",
       bodyDark: "#8c8472",
       clothColor: "#424a5e",
       accentColor: "#7c88a3",
       eyeColor: "#76e0d2",
       debrisColor: "#ded7c5",
+      badgeColor: "#76e0d2",
     },
     brute: {
       name: "Iron Brute",
@@ -41,19 +57,28 @@
       mass: 1.42,
       maxHp: 112,
       moveSpeed: 54,
-      preferDist: 92,
+      patrolSpeed: 30,
+      attackRange: 62,
+      attackDamage: 18,
+      attackWindup: 0.68,
+      attackActive: 0.17,
+      attackRecovery: 0.52,
+      attackCooldown: 1.75,
+      hopCooldown: 0,
       bodyColor: "#495368",
       bodyDark: "#242936",
       clothColor: "#5a222b",
       accentColor: "#b5853b",
       eyeColor: "#ff6b3d",
       debrisColor: "#5f6a82",
+      badgeColor: "#ff7e4f",
     },
   });
 
   /**
-   * Medieval fantasy arena enemy with mass-scaled knockback response,
-   * hit flash, tumble recoil, diegetic HP bar, and crisp procedural sprite art.
+   * Medieval fantasy enemy with patrol/chase/attack AI, animated weapon swings,
+   * health with delayed damage bar, hurt/knockback recoil, death tumble fade,
+   * and crisp collision hitboxes.
    */
   class Enemy {
     constructor(type, config, x, y) {
@@ -74,7 +99,11 @@
 
       this.maxHp = spec.maxHp;
       this.hp = spec.maxHp;
+      this.displayHp = spec.maxHp; // smoothed trailing drain bar
       this.dead = false;
+      this.dying = false;
+      this.deathTimer = 0;
+      this.deathDuration = 0.28;
 
       this.grounded = y >= this.arena.groundY;
       this.knockbackTimer = 0;
@@ -83,11 +112,23 @@
       this.tumbleAngle = 0;
       this.tumbleSpin = 0;
 
-      this.scaleX = 1;
-      this.scaleY = 1;
+      // Animation state: "idle" | "patrol" | "chase" | "windup" | "attack" | "recover" | "hurt" | "death"
+      this.state = "patrol";
+      this.spawnTimer = 0.24;
+      this.patrolDir = Math.random() > 0.5 ? 1 : -1;
+      this.patrolTimer = 1.2 + Math.random() * 1.4;
+      this.hopTimer = spec.hopCooldown ? 0.8 + Math.random() * spec.hopCooldown : 0;
+
+      // Melee attack cycle
+      this.attackTimer = 0;
+      this.attackCooldown = 0.55 + Math.random() * 0.9;
+      this.attackId = 0;
+      this.attackHitApplied = false;
+
+      this.scaleX = 0.6;
+      this.scaleY = 1.3;
       this.animTime = Math.random() * 10;
       this.walkCycle = Math.random() * 6;
-      this.attackHintTimer = 0;
     }
 
     getBodyHitbox() {
@@ -99,12 +140,44 @@
       };
     }
 
+    /**
+     * Returns active enemy melee weapon hitbox during attack frames, or null otherwise.
+     */
+    getAttackHitbox() {
+      if (this.dead || this.dying || this.state !== "attack") {
+        return null;
+      }
+      const range = this.spec.attackRange;
+      const h = this.height * 0.72;
+      const x = this.facing === 1 ? this.x + 6 : this.x - 6 - range;
+      const y = this.y - this.height + 10;
+      return {
+        x,
+        y,
+        width: range,
+        height: h,
+        facing: this.facing,
+        damage: this.spec.attackDamage,
+        attackId: this.attackId,
+      };
+    }
+
     takeDamage(amount) {
-      if (this.dead) return;
+      if (this.dead || this.dying) return;
       this.hp = Math.max(0, this.hp - amount);
-      this.hitFlashTimer = Math.max(this.hitFlashTimer, 0.13);
+      this.hitFlashTimer = Math.max(this.hitFlashTimer, 0.14);
+
+      // Interrupt windup/attack when struck solidly
+      if (this.state === "windup" || this.state === "attack") {
+        this.state = "hurt";
+        this.attackTimer = 0;
+      }
+
       if (this.hp <= 0) {
-        this.dead = true;
+        this.dying = true;
+        this.deathTimer = 0;
+        this.state = "death";
+        this.tumbleSpin = this.vx !== 0 ? Math.sign(this.vx) * 11 : -this.facing * 9;
       }
     }
 
@@ -113,11 +186,36 @@
 
       this.animTime += dt;
 
+      // Smooth trailing ghost HP bar drain
+      this.displayHp += (this.hp - this.displayHp) * Math.min(1, dt * 6);
+
+      // Brief spawn-in pop
+      if (this.spawnTimer > 0) {
+        this.spawnTimer = Math.max(0, this.spawnTimer - dt);
+      }
+
       if (this.hitFlashTimer > 0) {
         this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
       }
 
+      if (this.attackCooldown > 0) {
+        this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+      }
+
+      // Death tumble-fade sequence before shatter removal
+      if (this.dying) {
+        this.deathTimer += dt;
+        this.tumbleAngle += this.tumbleSpin * dt;
+        KK.Physics.stepBody(this, dt, this.config, null);
+        if (this.deathTimer >= this.deathDuration) {
+          this.dead = true;
+        }
+        return;
+      }
+
       if (this.knockbackTimer > 0) {
+        this.state = "hurt";
+        this.attackTimer = 0;
         this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
         this.tumbleAngle += this.tumbleSpin * dt;
         this.tumbleSpin *= Math.pow(0.22, dt);
@@ -136,23 +234,11 @@
           });
         }
       } else {
-        // Recover upright posture and gently pursue the knight
+        // Recover upright posture
         this.tumbleAngle += (0 - this.tumbleAngle) * Math.min(1, dt * 12);
         this.tumbleSpin = 0;
 
-        if (knight && this.grounded) {
-          const dx = knight.x - this.x;
-          const dist = Math.abs(dx);
-          this.facing = dx >= 0 ? 1 : -1;
-
-          if (dist > 34) {
-            const targetVx = this.facing * this.spec.moveSpeed;
-            this.vx += (targetVx - this.vx) * Math.min(1, dt * 6);
-            this.walkCycle += dt * (this.spec.moveSpeed * 0.11);
-          } else {
-            this.vx += (0 - this.vx) * Math.min(1, dt * 8);
-          }
-        }
+        this._updateAI(dt, knight, effects);
       }
 
       // Apply gravity, friction, and iron wall bounce physics
@@ -171,13 +257,119 @@
       this.scaleY += (1 - this.scaleY) * relax;
     }
 
+    _updateAI(dt, knight, effects) {
+      const s = this.spec;
+
+      // Active attack sequence
+      if (this.state === "windup" || this.state === "attack" || this.state === "recover") {
+        this.attackTimer += dt;
+        this.vx += (0 - this.vx) * Math.min(1, dt * 10);
+
+        if (this.state === "windup") {
+          if (this.attackTimer >= s.attackWindup) {
+            this.state = "attack";
+            this.attackTimer = 0;
+            this.attackId += 1;
+            this.attackHitApplied = false;
+            // Small forward lunge on swing
+            this.vx = this.facing * (this.type === "brute" ? 130 : 105);
+            this.scaleX = 1.12;
+            this.scaleY = 0.92;
+            if (this.type === "brute" && effects) {
+              effects.spawnBurst(this.x + this.facing * 28, this.arena.groundY - 2, 5, {
+                kind: "dust",
+                color: "#c8bca8",
+                speedMin: 30,
+                speedMax: 90,
+                sizeMin: 3,
+                sizeMax: 6,
+                gravity: -40,
+                maxLife: 0.28,
+              });
+            }
+          }
+        } else if (this.state === "attack") {
+          if (this.attackTimer >= s.attackActive) {
+            this.state = "recover";
+            this.attackTimer = 0;
+          }
+        } else if (this.state === "recover") {
+          if (this.attackTimer >= s.attackRecovery) {
+            this.state = "chase";
+            this.attackTimer = 0;
+            this.attackCooldown = s.attackCooldown * (0.85 + Math.random() * 0.35);
+          }
+        }
+        return;
+      }
+
+      // If knight exists and is alive, chase & strike; otherwise patrol calmly
+      if (knight && !knight.dead) {
+        const dx = knight.x - this.x;
+        const dist = Math.abs(dx);
+        this.facing = dx >= 0 ? 1 : -1;
+
+        const engageRange = s.attackRange + 14;
+        if (dist <= engageRange && this.grounded && this.attackCooldown <= 0) {
+          this.state = "windup";
+          this.attackTimer = 0;
+          this.vx *= 0.25;
+          return;
+        }
+
+        if (dist > engageRange - 8) {
+          this.state = "chase";
+          const targetVx = this.facing * s.moveSpeed;
+          this.vx += (targetVx - this.vx) * Math.min(1, dt * 6);
+          this.walkCycle += dt * (s.moveSpeed * 0.115);
+
+          // Playful goblin hop while chasing
+          if (s.hopCooldown && this.grounded) {
+            this.hopTimer -= dt;
+            if (this.hopTimer <= 0 && dist > 90 && dist < 290) {
+              this.vy = -310;
+              this.grounded = false;
+              this.hopTimer = s.hopCooldown * (0.75 + Math.random() * 0.5);
+              this.scaleX = 0.88;
+              this.scaleY = 1.16;
+            }
+          }
+        } else {
+          this.state = "idle";
+          this.vx += (0 - this.vx) * Math.min(1, dt * 9);
+          this.walkCycle += dt * 1.8;
+        }
+      } else {
+        // Patrol back and forth inside the arena bounds
+        this.state = "patrol";
+        this.patrolTimer -= dt;
+        const margin = 52;
+        if (this.x < this.arena.left + margin) {
+          this.patrolDir = 1;
+        } else if (this.x > this.arena.right - margin) {
+          this.patrolDir = -1;
+        } else if (this.patrolTimer <= 0) {
+          this.patrolDir *= -1;
+          this.patrolTimer = 1.6 + Math.random() * 1.8;
+        }
+        this.facing = this.patrolDir;
+        const targetVx = this.patrolDir * s.patrolSpeed;
+        this.vx += (targetVx - this.vx) * Math.min(1, dt * 5);
+        this.walkCycle += dt * (s.patrolSpeed * 0.12);
+      }
+    }
+
     render(ctx) {
       if (this.dead) return;
+
+      const fadeAlpha = this.dying
+        ? Math.max(0, 1 - this.deathTimer / this.deathDuration)
+        : 1;
 
       // Ground contact shadow
       const heightAbove = Math.max(0, this.arena.groundY - this.y);
       const shadowScale = Math.max(0.32, Math.min(1, 1 - heightAbove / 240));
-      ctx.fillStyle = `rgba(8, 10, 18, ${(0.42 * shadowScale).toFixed(3)})`;
+      ctx.fillStyle = `rgba(8, 10, 18, ${(0.42 * shadowScale * fadeAlpha).toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(
         this.x,
@@ -191,7 +383,7 @@
       ctx.fill();
 
       // Speed streak lines when knocked back hard
-      if (this.knockbackTimer > 0 && Math.abs(this.vx) > 200) {
+      if (!this.dying && this.knockbackTimer > 0 && Math.abs(this.vx) > 200) {
         const dir = Math.sign(this.vx);
         ctx.save();
         ctx.strokeStyle = "rgba(255, 224, 152, 0.55)";
@@ -209,41 +401,125 @@
       }
 
       ctx.save();
+      ctx.globalAlpha = fadeAlpha;
       ctx.translate(this.x, this.y);
       ctx.scale(this.facing * this.scaleX, this.scaleY);
 
-      const bob = this.knockbackTimer > 0 ? 0 : Math.abs(Math.sin(this.walkCycle)) * 2.5;
-      ctx.translate(0, -this.height * 0.5 - bob);
-      ctx.rotate(this.knockbackTimer > 0 ? this.tumbleAngle * this.facing * 0.14 : 0);
+      const walkBob =
+        this.state === "hurt" || this.dying
+          ? 0
+          : this.state === "idle"
+            ? Math.sin(this.animTime * 3.4) * 1.3
+            : Math.abs(Math.sin(this.walkCycle)) * 2.8;
+      const lean =
+        this.state === "windup"
+          ? -0.18
+          : this.state === "attack"
+            ? 0.24
+            : this.state === "chase"
+              ? 0.08
+              : 0;
+
+      ctx.translate(0, -this.height * 0.5 - walkBob);
+      ctx.rotate(
+        this.state === "hurt" || this.dying
+          ? this.tumbleAngle * this.facing * 0.14
+          : lean
+      );
       ctx.translate(0, this.height * 0.5);
 
+      // Animated weapon angle driven by state machine
+      const weaponAngle = this._getWeaponAngle();
+
       if (this.type === "goblin") {
-        this._drawGoblin(ctx);
+        this._drawGoblin(ctx, weaponAngle);
       } else if (this.type === "brute") {
-        this._drawBrute(ctx);
+        this._drawBrute(ctx, weaponAngle);
       } else {
-        this._drawSkeleton(ctx);
+        this._drawSkeleton(ctx, weaponAngle);
+      }
+
+      // Brief enemy swing swoosh arc during active attack
+      if (this.state === "attack") {
+        this._drawAttackSwoosh(ctx);
       }
 
       // Crisp white impact flash overlay
       if (this.hitFlashTimer > 0) {
-        ctx.globalAlpha = Math.min(0.8, this.hitFlashTimer * 6);
+        ctx.globalAlpha = Math.min(0.8, this.hitFlashTimer * 6) * fadeAlpha;
         ctx.fillStyle = "#fff8df";
         ctx.beginPath();
         ctx.ellipse(0, -this.height * 0.5, this.width * 0.55, this.height * 0.52, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = fadeAlpha;
       }
 
       ctx.restore();
 
-      // Compact diegetic HP bar above enemy
-      this._drawHealthBar(ctx);
+      if (!this.dying) {
+        // Attack telegraph warning spark (!) above head before strike
+        if (this.state === "windup") {
+          this._drawTelegraph(ctx);
+        }
+        // Compact diegetic HP bar above enemy
+        this._drawHealthBar(ctx);
+      }
     }
 
-    _drawGoblin(ctx) {
+    _getWeaponAngle() {
+      if (this.state === "windup") {
+        const p = Math.min(1, this.attackTimer / this.spec.attackWindup);
+        return -0.25 - 1.45 * p;
+      }
+      if (this.state === "attack") {
+        const p = Math.min(1, this.attackTimer / this.spec.attackActive);
+        return -1.7 + 2.25 * p;
+      }
+      if (this.state === "recover") {
+        const p = Math.min(1, this.attackTimer / this.spec.attackRecovery);
+        return 0.55 * (1 - p) - 0.15 * p;
+      }
+      if (this.state === "hurt") {
+        return -1.1;
+      }
+      return -0.15 + Math.sin(this.walkCycle) * 0.14;
+    }
+
+    _drawAttackSwoosh(ctx) {
+      const r = this.spec.attackRange * 0.72;
+      const p = Math.min(1, this.attackTimer / this.spec.attackActive);
+      const alpha = Math.max(0, 1 - p * 0.7);
+      ctx.save();
+      ctx.translate(10, -this.height * 0.52);
+      ctx.strokeStyle = `rgba(255, 138, 92, ${(alpha * 0.78).toFixed(3)})`;
+      ctx.lineWidth = this.type === "brute" ? 9 : 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -1.05, 0.55);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawTelegraph(ctx) {
+      const p = Math.min(1, this.attackTimer / this.spec.attackWindup);
+      const pulse = 0.8 + 0.25 * Math.sin(this.animTime * 28);
+      const tx = this.x;
+      const ty = this.y - this.height - 26;
+
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = p > 0.65 ? "#ff5c47" : "#ffd26b";
+      ctx.font = '800 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("!", 0, 0);
+      ctx.restore();
+    }
+
+    _drawGoblin(ctx, weaponAngle) {
       const s = this.spec;
-      const stride = Math.sin(this.walkCycle) * 5;
+      const stride = this.state === "idle" ? 0 : Math.sin(this.walkCycle) * 5;
 
       // Legs
       ctx.fillStyle = s.bodyDark;
@@ -293,20 +569,24 @@
       ctx.fillStyle = s.eyeColor;
       ctx.fillRect(3, -35, 4, 2.6);
 
-      // Notched dagger
+      // Animated notched dagger
+      ctx.save();
+      ctx.translate(9, -22);
+      ctx.rotate(weaponAngle);
       ctx.fillStyle = "#b8c2d6";
       ctx.beginPath();
-      ctx.moveTo(10, -24);
-      ctx.lineTo(24, -29);
-      ctx.lineTo(21, -21);
-      ctx.lineTo(10, -20);
+      ctx.moveTo(0, -3);
+      ctx.lineTo(18, -5);
+      ctx.lineTo(14, 2);
+      ctx.lineTo(0, 2);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
 
-    _drawSkeleton(ctx) {
+    _drawSkeleton(ctx, weaponAngle) {
       const s = this.spec;
-      const stride = Math.sin(this.walkCycle) * 6;
+      const stride = this.state === "idle" ? 0 : Math.sin(this.walkCycle) * 6;
 
       // Bony legs
       ctx.fillStyle = s.bodyDark;
@@ -349,16 +629,27 @@
       ctx.fillRect(2.2, -51, 2, 2);
       ctx.fillRect(7, -51, 1.8, 2);
 
-      // Rusted short sword
-      ctx.fillStyle = "#95a0b5";
-      ctx.fillRect(12, -31, 22, 4);
+      // Animated rusted short sword
+      ctx.save();
+      ctx.translate(11, -31);
+      ctx.rotate(weaponAngle);
       ctx.fillStyle = "#6e5230";
-      ctx.fillRect(10, -35, 3, 12);
+      ctx.fillRect(-2, -5, 3.5, 11);
+      ctx.fillStyle = "#a3aec4";
+      ctx.beginPath();
+      ctx.moveTo(1.5, -2.5);
+      ctx.lineTo(24, -1.8);
+      ctx.lineTo(28, 0);
+      ctx.lineTo(24, 1.8);
+      ctx.lineTo(1.5, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
-    _drawBrute(ctx) {
+    _drawBrute(ctx, weaponAngle) {
       const s = this.spec;
-      const stride = Math.sin(this.walkCycle) * 5;
+      const stride = this.state === "idle" ? 0 : Math.sin(this.walkCycle) * 5;
 
       // Heavy armored legs
       ctx.fillStyle = s.bodyDark;
@@ -421,28 +712,39 @@
       ctx.fillStyle = s.eyeColor;
       ctx.fillRect(0, -56, 9.5, 3);
 
-      // Heavy iron war maul
+      // Animated heavy iron war maul
+      ctx.save();
+      ctx.translate(15, -36);
+      ctx.rotate(weaponAngle);
       ctx.fillStyle = "#5c422c";
-      ctx.fillRect(15, -45, 5, 30);
+      ctx.fillRect(-2, -3, 28, 5.5);
       ctx.fillStyle = "#6e788f";
-      ctx.fillRect(10, -51, 16, 11);
+      ctx.fillRect(20, -10, 12, 19);
       ctx.strokeStyle = s.accentColor;
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(10, -51, 16, 11);
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(20, -10, 12, 19);
+      ctx.restore();
     }
 
     _drawHealthBar(ctx) {
-      const barW = Math.max(30, this.width - 2);
+      const barW = Math.max(32, this.width - 2);
       const barH = 5;
       const x = this.x - barW * 0.5;
       const y = this.y - this.height - 13;
       const ratio = Math.max(0, Math.min(1, this.hp / this.maxHp));
+      const ghostRatio = Math.max(ratio, Math.min(1, this.displayHp / this.maxHp));
 
-      ctx.fillStyle = "rgba(10, 11, 18, 0.78)";
+      ctx.fillStyle = "rgba(10, 11, 18, 0.82)";
       ctx.fillRect(x - 1, y - 1, barW + 2, barH + 2);
 
+      // Delayed white/gold drain bar showing recent damage chunk
+      if (ghostRatio > ratio) {
+        ctx.fillStyle = "rgba(255, 224, 152, 0.78)";
+        ctx.fillRect(x, y, barW * ghostRatio, barH);
+      }
+
       const barColor =
-        ratio > 0.55 ? "#c8464b" : ratio > 0.25 ? "#e68a39" : "#f5c25b";
+        ratio > 0.55 ? "#c8464b" : ratio > 0.25 ? "#e68a39" : "#ffcf5c";
       ctx.fillStyle = barColor;
       ctx.fillRect(x, y, barW * ratio, barH);
     }

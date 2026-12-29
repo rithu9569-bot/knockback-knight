@@ -9,6 +9,8 @@
     const statusEl = document.getElementById("meta-status");
     const phaseEl = document.getElementById("hud-phase");
     const stateEl = document.getElementById("hud-state");
+    const hpFillEl = document.getElementById("hud-hp-fill");
+    const hpTextEl = document.getElementById("hud-hp-text");
 
     const keyEls = {
       left: document.getElementById("key-left"),
@@ -141,20 +143,22 @@
 
         // Freeze entity simulation briefly during hitstop for punchy impact feel
         if (!this.effects.isFrozen()) {
-          this.knight.update(dt, this.input);
+          if (!this.knight.dead) {
+            this.knight.update(dt, this.input);
 
-          // Resolve controlled knockback sword attack against nearby enemies
-          KK.Physics.resolveKnightAttack(
-            this.knight,
-            enemies,
-            CONFIG,
-            this.effects,
-            {
-              onHit: () => {
-                stats.hits += 1;
-              },
-            }
-          );
+            // Resolve controlled knockback sword attack against nearby enemies
+            KK.Physics.resolveKnightAttack(
+              this.knight,
+              enemies,
+              CONFIG,
+              this.effects,
+              {
+                onHit: () => {
+                  stats.hits += 1;
+                },
+              }
+            );
+          }
 
           // Update enemies & wall-slam physics
           for (let i = 0; i < enemies.length; i++) {
@@ -167,6 +171,9 @@
 
           // Enemy-to-enemy knockback chain bowling
           KK.Physics.resolveEnemyCollisions(enemies, CONFIG, this.effects);
+
+          // Enemy melee weapon attacks vs knight (blockable with K/Shift!)
+          KK.Physics.resolveEnemyAttacks(enemies, this.knight, CONFIG, this.effects);
 
           // Enemy contact & knight shield block counter-push
           KK.Physics.resolveEnemyVsKnight(
@@ -219,8 +226,17 @@
         const targetAlpha = this.state.phase === "title" ? 1 : 0;
         this.state.titleAlpha += (targetAlpha - this.state.titleAlpha) * Math.min(1, dt * 4.5);
 
+        if (hpFillEl) {
+          const pct = Math.max(0, Math.min(100, (this.knight.hp / this.knight.maxHp) * 100));
+          hpFillEl.style.width = `${pct.toFixed(1)}%`;
+        }
+        if (hpTextEl) {
+          hpTextEl.textContent = `${this.knight.hp}`;
+        }
         if (phaseEl) {
-          if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
+          if (this.knight.dead) {
+            phaseEl.textContent = "Fallen! Press R";
+          } else if (this.knight.attackPhase === "charge" && this.knight.chargeTime > 0.08) {
             const prof = this.knight.getKnockbackProfile();
             phaseEl.textContent = `Aim: ${prof.label} · ${Math.round(this.knight.chargeRatio * 100)}%`;
           } else if (stats.hits > 0 || stats.wallSlams > 0) {
@@ -230,7 +246,7 @@
           }
         }
         if (stateEl) {
-          stateEl.textContent = this.knight.getStateLabel();
+          stateEl.textContent = this.knight.dead ? "Fallen" : this.knight.getStateLabel();
         }
         syncKeyIndicators(this.input, this.knight);
 
@@ -257,6 +273,27 @@
 
         this.knight.render(ctx, enemies);
         this.effects.render(ctx);
+
+        if (this.knight.dead) {
+          const cx = CONFIG.arena.left + CONFIG.arena.width * 0.5;
+          const cy = CONFIG.arena.top + CONFIG.arena.height * 0.44;
+          ctx.save();
+          ctx.fillStyle = "rgba(12, 10, 18, 0.72)";
+          ctx.fillRect(cx - 170, cy - 38, 340, 76);
+          ctx.strokeStyle = "rgba(224, 163, 68, 0.72)";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx - 170, cy - 38, 340, 76);
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = '700 28px "Palatino Linotype", Georgia, serif';
+          ctx.fillStyle = "#ff9a85";
+          ctx.fillText("KNIGHT FALLEN", cx, cy - 8);
+          ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+          ctx.fillStyle = "#f7ebd0";
+          ctx.fillText("PRESS R TO RESET ARENA", cx, cy + 20);
+          ctx.restore();
+        }
+
         ctx.restore();
       },
     };
@@ -272,7 +309,7 @@
     KK.instance = game;
 
     if (statusEl) {
-      statusEl.textContent = "Phase 6 · Knockback Mechanic";
+      statusEl.textContent = "Phase 7 · Enemy Characters";
     }
 
     loop.start();

@@ -36,6 +36,8 @@
     knight: Object.freeze({
       width: 38,
       height: 64,
+      maxHp: 100,
+      invulnDuration: 0.72,
       moveSpeed: 290,
       guardMoveSpeed: 120,
       groundAccel: 2200,
